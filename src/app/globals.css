@@ -1,26 +1,57 @@
 @import "tailwindcss";
 
+/* 兜笑了 All Smiling — 路線 C（繪本 × 日系藝廊融合派）色票與字體系統 */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg-canvas: #FBFAF4;     /* 未漂白棉紙白 */
+  --bg-band: #F3EFE3;       /* 暖燕麥米白 */
+  --bg-surface: #FFFFFF;    /* 純淨畫紙卡面 */
+  --line-soft: #E5DEC9;     /* 溫潤霧灰建築細線 */
+  --ink-main: #2F251D;      /* 暖可可炭黑 */
+  --ink-muted: #7F7469;     /* 淺烘焙灰棕 */
+  --accent-camel: #B8966E;  /* 溫潤奶茶駝 */
+  --accent-butter: #F4DC7A; /* 奶油兜笑黃 */
+  --accent-sun: #F8D847;    /* 陽光兜笑黃 */
+  --accent-cny: #B83B36;    /* 傳統硃砂暖紅（季節點綴） */
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-canvas: var(--bg-canvas);
+  --color-band: var(--bg-band);
+  --color-surface: var(--bg-surface);
+  --color-line: var(--line-soft);
+  --color-ink: var(--ink-main);
+  --color-muted: var(--ink-muted);
+  --color-camel: var(--accent-camel);
+  --color-butter: var(--accent-butter);
+  --color-sun: var(--accent-sun);
+  --color-cny: var(--accent-cny);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  scroll-behavior: smooth;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--bg-canvas);
+  color: var(--ink-main);
+  font-family: var(--font-sans-tc), "Hiragino Sans", "PingFang TC", -apple-system, BlinkMacSystemFont, sans-serif;
+  letter-spacing: 0.03em;
+  line-height: 1.8;
+}
+
+.font-editorial {
+  font-family: var(--font-serif-tc), "Shippori Mincho", "Yu Mincho", "Hiragino Mincho ProN", Georgia, serif;
+}
+
+.writing-vertical {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+}
+
+/* 優雅克制縮放手感 */
+.gallery-zoom {
+  transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.group:hover .gallery-zoom {
+  transform: scale(1.03);
 }

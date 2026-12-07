@@ -1,0 +1,183 @@
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import type { ProductStatus } from "@/types/shop";
+
+export interface CartItem {
+  productId: string;
+  slug: string;
+  title: string;
+  price: number;
+  maxStock: number;
+  status: Extract<ProductStatus, "in_stock" | "preorder">;
+  image: string | null;
+  quantity: number;
+  customNote: string;
+}
+
+interface CartContextValue {
+  items: CartItem[];
+  drawerOpen: boolean;
+  totalCount: number;
+  subtotal: number;
+  openDrawer: () => void;
+  closeDrawer: () => void;
+  addItem: (item: Omit<CartItem, "quantity" | "customNote">, qty?: number, customNote?: string) => void;
+  updateQuantity: (productId: string, customNote: string, quantity: number) => void;
+  removeItem: (productId: string, customNote: string) => void;
+  clearCart: () => void;
+}
+
+const STORAGE_KEY = "all_smiling_cart_v1";
+const CartContext = createContext<CartContextValue | null>(null);
+
+export function CartProvider({ children }: { children: ReactNode }) {
+  const [items, setItems] = useState<CartItem[]>([]);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as CartItem[];
+        if (Array.isArray(parsed)) {
+          setItems(parsed);
+        }
+      }
+    } catch {
+      // ignore corrupted storage
+    }
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    } catch {
+      // ignore quota error
+    }
+  }, [items, hydrated]);
+
+  const openDrawer = useCallback(() => setDrawerOpen(true), []);
+  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
+
+  const addItem = useCallback(
+    (
+      incoming: Omit<CartItem, "quantity" | "customNote">,
+      qty = 1,
+      customNote = ""
+    ) => {
+      const normalizedNote = customNote.trim();
+      setItems((prev) => {
+        const idx = prev.findIndex(
+          (i) => i.productId === incoming.productId && i.customNote === normalizedNote
+        );
+        if (idx >= 0) {
+          const updated = [...prev];
+          const nextQty = Math.min(
+            incoming.maxStock,
+            updated[idx].quantity + Math.max(1, qty)
+          );
+          updated[idx] = { ...updated[idx], quantity: nextQty, maxStock: incoming.maxStock };
+          return updated;
+        }
+        return [
+          ...prev,
+          {
+            ...incoming,
+            quantity: Math.min(incoming.maxStock, Math.max(1, qty)),
+            customNote: normalizedNote,
+          },
+        ];
+      });
+      setDrawerOpen(true);
+    },
+    []
+  );
+
+  const updateQuantity = useCallback(
+    (productId: string, customNote: string, quantity: number) => {
+      setItems((prev) =>
+        prev
+          .map((item) => {
+            if (item.productId !== productId || item.customNote !== customNote) {
+              return item;
+            }
+            const nextQty = Math.min(item.maxStock, quantity);
+            return { ...item, quantity: nextQty };
+          })
+          .filter((item) => item.quantity > 0)
+      );
+    },
+    []
+  );
+
+  const removeItem = useCallback((productId: string, customNote: string) => {
+    setItems((prev) =>
+      prev.filter(
+        (item) => !(item.productId === productId && item.customNote === customNote)
+      )
+    );
+  }, []);
+
+  const clearCart = useCallback(() => {
+    setItems([]);
+  }, []);
+
+  const totalCount = useMemo(
+    () => items.reduce((sum, item) => sum + item.quantity, 0),
+    [items]
+  );
+
+  const subtotal = useMemo(
+    () => items.reduce((sum, item) => sum + item.price * item.quantity, 0),
+    [items]
+  );
+
+  const value = useMemo<CartContextValue>(
+    () => ({
+      items,
+      drawerOpen,
+      totalCount,
+      subtotal,
+      openDrawer,
+      closeDrawer,
+      addItem,
+      updateQuantity,
+      removeItem,
+      clearCart,
+    }),
+    [
+      items,
+      drawerOpen,
+      totalCount,
+      subtotal,
+      openDrawer,
+      closeDrawer,
+      addItem,
+      updateQuantity,
+      removeItem,
+      clearCart,
+    ]
+  );
+
+  return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
+}
+
+export function useCart(): CartContextValue {
+  const ctx = useContext(CartContext);
+  if (!ctx) {
+    throw new Error("useCart must be used within CartProvider");
+  }
+  return ctx;
+}

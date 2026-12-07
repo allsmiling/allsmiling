@@ -1,0 +1,818 @@
+"use client";
+
+import Image from "next/image";
+import Link from "next/link";
+import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  CATEGORY_LABELS,
+  STATUS_LABELS,
+  type ProductCategory,
+  type ProductRow,
+  type ProductStatus,
+  type StoreSettingsRow,
+} from "@/types/shop";
+import { uploadProductImage } from "@/lib/imageUpload";
+import { IconClose } from "@/components/Icons";
+
+interface AdminDashboardProps {
+  supabase: SupabaseClient;
+  adminEmail: string;
+  onSignOut: () => Promise<void>;
+}
+
+interface ProductFormState {
+  id: string | null;
+  title: string;
+  subtitle: string;
+  slug: string;
+  category: ProductCategory;
+  status: ProductStatus;
+  price: string;
+  stock: string;
+  is_featured: boolean;
+  allow_custom_note: boolean;
+  estimated_ship_window: string;
+  care_note: string;
+  description: string;
+  season_tag: string;
+  images: string[];
+}
+
+const EMPTY_FORM: ProductFormState = {
+  id: null,
+  title: "",
+  subtitle: "",
+  slug: "",
+  category: "cny",
+  status: "draft",
+  price: "100",
+  stock: "10",
+  is_featured: false,
+  allow_custom_note: false,
+  estimated_ship_window: "",
+  care_note: "",
+  description: "",
+  season_tag: "2027-cny",
+  images: [],
+};
+
+function generateSlug(title: string): string {
+  const ascii = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  const suffix = Math.random().toString(36).slice(2, 6);
+  return ascii ? `${ascii}-${suffix}` : `item-${Date.now().toString(36)}-${suffix}`;
+}
+
+export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboardProps) {
+  const [products, setProducts] = useState<ProductRow[]>([]);
+  const [settings, setSettings] = useState<StoreSettingsRow | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [filterStatus, setFilterStatus] = useState<"all" | ProductStatus>("all");
+
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [form, setForm] = useState<ProductFormState>(EMPTY_FORM);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [pauseMessageDraft, setPauseMessageDraft] = useState("");
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2800);
+  }, []);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    const [productsRes, settingsRes] = await Promise.all([
+      supabase
+        .from("products")
+        .select("*")
+        .order("sort_order", { ascending: true })
+        .order("created_at", { ascending: false }),
+      supabase.from("store_settings").select("*").eq("id", 1).maybeSingle(),
+    ]);
+
+    if (productsRes.error) {
+      showToast(`讀取商品失敗：${productsRes.error.message}`);
+    } else {
+      setProducts((productsRes.data ?? []) as ProductRow[]);
+    }
+
+    if (settingsRes.data) {
+      const s = settingsRes.data as StoreSettingsRow;
+      setSettings(s);
+      setPauseMessageDraft(s.pause_message);
+    }
+    setLoading(false);
+  }, [supabase, showToast]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadData();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadData]);
+
+  async function toggleStorePause() {
+    if (!settings) return;
+    const nextPaused = !settings.is_paused;
+    const { error } = await supabase
+      .from("store_settings")
+      .update({
+        is_paused: nextPaused,
+        pause_message: pauseMessageDraft.trim() || settings.pause_message,
+      })
+      .eq("id", 1);
+
+    if (error) {
+      showToast(`更新失敗：${error.message}`);
+      return;
+    }
+
+    setSettings({ ...settings, is_paused: nextPaused, pause_message: pauseMessageDraft.trim() || settings.pause_message });
+    showToast(nextPaused ? "已開啟「暫停接單」模式" : "已恢復正常接單");
+  }
+
+  async function savePauseMessage() {
+    if (!settings) return;
+    const { error } = await supabase
+      .from("store_settings")
+      .update({ pause_message: pauseMessageDraft.trim() })
+      .eq("id", 1);
+    if (error) {
+      showToast(`儲存失敗：${error.message}`);
+      return;
+    }
+    setSettings({ ...settings, pause_message: pauseMessageDraft.trim() });
+    showToast("已更新暫停接單公告文字");
+  }
+
+  function openNewProduct() {
+    setForm(EMPTY_FORM);
+    setFormError(null);
+    setEditorOpen(true);
+  }
+
+  function openEditProduct(p: ProductRow) {
+    setFormError(null);
+    setForm({
+      id: p.id,
+      title: p.title,
+      subtitle: p.subtitle,
+      slug: p.slug,
+      category: p.category,
+      status: p.status,
+      price: String(p.price),
+      stock: String(p.stock),
+      is_featured: p.is_featured,
+      allow_custom_note: p.allow_custom_note,
+      estimated_ship_window: p.estimated_ship_window,
+      care_note: p.care_note,
+      description: p.description,
+      season_tag: p.season_tag,
+      images: p.images ?? [],
+    });
+    setEditorOpen(true);
+  }
+
+  async function handleImageFiles(e: ChangeEvent<HTMLInputElement>) {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    setUploading(true);
+    try {
+      const uploadedUrls: string[] = [];
+      for (const file of Array.from(files)) {
+        const url = await uploadProductImage(supabase, file);
+        uploadedUrls.push(url);
+      }
+      setForm((prev) => ({ ...prev, images: [...prev.images, ...uploadedUrls] }));
+      showToast(`已完成壓縮並去除 GPS 定位，上傳 ${uploadedUrls.length} 張圖片`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "圖片上傳發生錯誤");
+    } finally {
+      setUploading(false);
+      e.target.value = "";
+    }
+  }
+
+  function removeImageAt(index: number) {
+    setForm((prev) => ({
+      ...prev,
+      images: prev.images.filter((_, i) => i !== index),
+    }));
+  }
+
+  async function handleSaveProduct(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setFormError(null);
+
+    const title = form.title.trim();
+    if (!title) {
+      setFormError("請輸入商品名稱");
+      return;
+    }
+
+    const priceNum = Math.max(0, Number.parseInt(form.price, 10) || 0);
+    const stockNum = Math.max(0, Number.parseInt(form.stock, 10) || 0);
+    const slug = form.slug.trim() || generateSlug(title);
+
+    const payload = {
+      title,
+      subtitle: form.subtitle.trim(),
+      slug,
+      category: form.category,
+      status: form.status,
+      price: priceNum,
+      stock: stockNum,
+      is_featured: form.is_featured,
+      allow_custom_note: form.allow_custom_note,
+      estimated_ship_window: form.estimated_ship_window.trim(),
+      care_note: form.care_note.trim(),
+      description: form.description.trim(),
+      season_tag: form.season_tag.trim(),
+      images: form.images,
+    };
+
+    setSaving(true);
+    try {
+      const res = form.id
+        ? await supabase.from("products").update(payload).eq("id", form.id)
+        : await supabase.from("products").insert(payload);
+
+      if (res.error) {
+        setFormError(`儲存失敗：${res.error.message}`);
+        showToast(`儲存失敗：${res.error.message}`);
+        return;
+      }
+
+      setEditorOpen(false);
+      showToast(form.id ? "商品已更新" : "新商品已建立");
+      await loadData();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "儲存商品時發生未知錯誤";
+      setFormError(`儲存失敗：${msg}`);
+      showToast(`儲存失敗：${msg}`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function adjustStock(p: ProductRow, delta: number) {
+    const nextStock = Math.max(0, p.stock + delta);
+    const { error } = await supabase
+      .from("products")
+      .update({ stock: nextStock })
+      .eq("id", p.id);
+
+    if (error) {
+      showToast(`調整庫存失敗：${error.message}`);
+      return;
+    }
+
+    setProducts((prev) =>
+      prev.map((item) => (item.id === p.id ? { ...item, stock: nextStock } : item))
+    );
+  }
+
+  async function quickStatusChange(p: ProductRow, nextStatus: ProductStatus) {
+    const { error } = await supabase
+      .from("products")
+      .update({ status: nextStatus })
+      .eq("id", p.id);
+
+    if (error) {
+      showToast(`切換狀態失敗：${error.message}`);
+      return;
+    }
+
+    setProducts((prev) =>
+      prev.map((item) => (item.id === p.id ? { ...item, status: nextStatus } : item))
+    );
+    showToast(`「${p.title}」已切換為「${STATUS_LABELS[nextStatus]}」`);
+  }
+
+  async function duplicateProduct(p: ProductRow) {
+    const { error } = await supabase.from("products").insert({
+      title: `${p.title}（複製）`,
+      subtitle: p.subtitle,
+      slug: generateSlug(p.slug),
+      category: p.category,
+      status: "draft",
+      price: p.price,
+      stock: p.stock,
+      is_featured: false,
+      allow_custom_note: p.allow_custom_note,
+      estimated_ship_window: p.estimated_ship_window,
+      care_note: p.care_note,
+      description: p.description,
+      season_tag: p.season_tag,
+      images: p.images,
+    });
+
+    if (error) {
+      showToast(`複製失敗：${error.message}`);
+      return;
+    }
+
+    showToast("已複製為草稿商品");
+    await loadData();
+  }
+
+  async function deleteProduct(p: ProductRow) {
+    if (!window.confirm(`確定要刪除「${p.title}」嗎？若只是停售建議改為「作品集」或「已下架」。`)) {
+      return;
+    }
+    const { error } = await supabase.from("products").delete().eq("id", p.id);
+    if (error) {
+      showToast(`刪除失敗：${error.message}`);
+      return;
+    }
+    showToast("已刪除商品");
+    setProducts((prev) => prev.filter((item) => item.id !== p.id));
+  }
+
+  async function copyProductUrl(slug: string) {
+    try {
+      const url = `${window.location.origin}/product/${slug}`;
+      await navigator.clipboard.writeText(url);
+      showToast("已複製商品分享連結，可直接貼到 IG / LINE");
+    } catch {
+      showToast("複製失敗，請手動複製網址");
+    }
+  }
+
+  const visibleProducts =
+    filterStatus === "all"
+      ? products
+      : products.filter((p) => p.status === filterStatus);
+
+  return (
+    <div className="min-h-screen bg-[var(--bg-canvas)] pb-24">
+      {/* 置頂手機單手操作 Header */}
+      <header className="sticky top-0 z-30 border-b border-[var(--line-soft)] bg-[var(--bg-canvas)]/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-3 sm:px-6">
+          <div>
+            <div className="text-[10px] tracking-[0.2em] text-[var(--accent-camel)] uppercase">
+              All Smiling · Mobile Admin
+            </div>
+            <div className="font-editorial text-sm tracking-[0.1em] text-[var(--ink-main)]">
+              工作室商品後台
+            </div>
+          </div>
+          <div className="flex items-center gap-2 text-xs">
+            <Link
+              href="/shop"
+              target="_blank"
+              className="border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-1.5 text-[var(--ink-main)] hover:border-[var(--ink-main)]"
+            >
+              看前台
+            </Link>
+            <button
+              type="button"
+              onClick={() => void onSignOut()}
+              className="border border-[var(--line-soft)] px-3 py-1.5 text-[var(--ink-muted)] hover:border-[var(--ink-main)] hover:text-[var(--ink-main)] cursor-pointer"
+            >
+              登出
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Toast */}
+      {toast && (
+        <div className="fixed left-1/2 top-16 z-[60] w-[90vw] max-w-md -translate-x-1/2 bg-[var(--ink-main)] px-4 py-2.5 text-center text-xs tracking-[0.06em] text-[var(--bg-canvas)] shadow-md">
+          {toast}
+        </div>
+      )}
+
+      <div className="mx-auto max-w-4xl space-y-6 px-4 pt-5 sm:px-6">
+        {/* 登入身份 ＋ 暫停接單一鍵開關 */}
+        <section className="border border-[var(--line-soft)] bg-[var(--bg-surface)] p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-[var(--ink-muted)]">
+              登入帳號：<span className="text-[var(--ink-main)]">{adminEmail}</span>
+            </div>
+            {settings && (
+              <button
+                type="button"
+                onClick={() => void toggleStorePause()}
+                className={`rounded-full border px-4 py-1.5 text-xs tracking-[0.1em] transition cursor-pointer ${
+                  settings.is_paused
+                    ? "border-[var(--accent-cny)] bg-[var(--accent-cny)] text-white"
+                    : "border-[var(--ink-main)] bg-[var(--accent-butter)] text-[var(--ink-main)]"
+                }`}
+              >
+                {settings.is_paused ? "目前：暫停接單中（點此恢復）" : "目前：正常接單（點此暫停）"}
+              </button>
+            )}
+          </div>
+
+          {settings && (
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                type="text"
+                value={pauseMessageDraft}
+                onChange={(e) => setPauseMessageDraft(e.target.value)}
+                placeholder="暫停接單時的前台公告文字..."
+                className="flex-1 border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-3 py-2 text-xs outline-none focus:border-[var(--accent-camel)]"
+              />
+              <button
+                type="button"
+                onClick={() => void savePauseMessage()}
+                className="border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-4 py-2 text-xs text-[var(--ink-main)] hover:border-[var(--ink-main)] cursor-pointer"
+              >
+                儲存公告字句
+              </button>
+            </div>
+          )}
+        </section>
+
+        {/* 商品管理操作列 */}
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-editorial text-lg tracking-[0.1em] text-[var(--ink-main)]">
+              商品列表（{visibleProducts.length}）
+            </h2>
+            <button
+              type="button"
+              onClick={openNewProduct}
+              className="rounded-full border border-[var(--ink-main)] bg-[var(--ink-main)] px-5 py-2 text-xs tracking-[0.14em] text-[var(--bg-canvas)] hover:opacity-90 cursor-pointer"
+            >
+              ＋ 新增商品（拍照上傳）
+            </button>
+          </div>
+
+          {/* 狀態快速篩選 */}
+          <div className="flex flex-wrap gap-1.5 text-xs">
+            {(["all", "in_stock", "preorder", "draft", "sold_out", "archive", "hidden"] as const).map(
+              (st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setFilterStatus(st)}
+                  className={`border px-3 py-1 transition cursor-pointer ${
+                    filterStatus === st
+                      ? "border-[var(--ink-main)] bg-[var(--ink-main)] text-[var(--bg-canvas)]"
+                      : "border-[var(--line-soft)] bg-[var(--bg-surface)] text-[var(--ink-muted)]"
+                  }`}
+                >
+                  {st === "all" ? "全部" : STATUS_LABELS[st]}
+                </button>
+              )
+            )}
+          </div>
+
+          {loading ? (
+            <div className="border border-[var(--line-soft)] bg-[var(--bg-surface)] py-12 text-center text-xs text-[var(--ink-muted)]">
+              載入商品中...
+            </div>
+          ) : visibleProducts.length === 0 ? (
+            <div className="border border-dashed border-[var(--line-soft)] bg-[var(--bg-surface)] py-12 text-center text-xs text-[var(--ink-muted)]">
+              目前沒有符合條件的商品，點右上角「＋ 新增商品」開始上架！
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {visibleProducts.map((p) => (
+                <article
+                  key={p.id}
+                  className="border border-[var(--line-soft)] bg-[var(--bg-surface)] p-4 space-y-3"
+                >
+                  <div className="flex gap-3.5">
+                    <div className="relative h-20 w-20 shrink-0 overflow-hidden border border-[var(--line-soft)] bg-[var(--bg-band)]/60">
+                      {p.images[0] ? (
+                        <Image
+                          src={p.images[0]}
+                          alt={p.title}
+                          fill
+                          sizes="80px"
+                          className="object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-full items-center justify-center text-[10px] text-[var(--ink-muted)]">
+                          無圖
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] tracking-[0.14em] text-[var(--accent-camel)]">
+                          {CATEGORY_LABELS[p.category]}
+                        </span>
+                        <select
+                          aria-label={`切換 ${p.title} 狀態`}
+                          value={p.status}
+                          onChange={(e) =>
+                            void quickStatusChange(p, e.target.value as ProductStatus)
+                          }
+                          className="border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[11px] text-[var(--ink-main)] outline-none"
+                        >
+                          {(Object.keys(STATUS_LABELS) as ProductStatus[]).map((key) => (
+                            <option key={key} value={key}>
+                              {STATUS_LABELS[key]}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <h3 className="truncate font-editorial text-sm tracking-[0.06em] text-[var(--ink-main)]">
+                        {p.title}
+                      </h3>
+
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="text-xs font-medium text-[var(--ink-main)]">
+                          NT$ {p.price.toLocaleString("zh-TW")}
+                        </span>
+
+                        {/* 單手快速調庫存 − / ＋ */}
+                        <div className="inline-flex items-center border border-[var(--line-soft)] bg-[var(--bg-canvas)] text-xs">
+                          <button
+                            type="button"
+                            aria-label="減少庫存"
+                            onClick={() => void adjustStock(p, -1)}
+                            className="px-2.5 py-1 text-[var(--ink-main)] hover:bg-[var(--bg-band)] cursor-pointer"
+                          >
+                            −
+                          </button>
+                          <span className="min-w-[3.2rem] text-center text-[11px] text-[var(--ink-main)]">
+                            庫存 {p.stock}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="增加庫存"
+                            onClick={() => void adjustStock(p, 1)}
+                            className="px-2.5 py-1 text-[var(--ink-main)] hover:bg-[var(--bg-band)] cursor-pointer"
+                          >
+                            ＋
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 快捷動作列 */}
+                  <div className="flex flex-wrap items-center gap-2 border-t border-[var(--line-soft)]/70 pt-3 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => openEditProduct(p)}
+                      className="border border-[var(--line-soft)] px-3 py-1 text-[var(--ink-main)] hover:border-[var(--ink-main)] cursor-pointer"
+                    >
+                      編輯
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void duplicateProduct(p)}
+                      className="border border-[var(--line-soft)] px-3 py-1 text-[var(--ink-main)] hover:border-[var(--ink-main)] cursor-pointer"
+                    >
+                      複製商品
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void copyProductUrl(p.slug)}
+                      className="border border-[var(--line-soft)] px-3 py-1 text-[var(--ink-main)] hover:border-[var(--ink-main)] cursor-pointer"
+                    >
+                      複製分享連結
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void deleteProduct(p)}
+                      className="ml-auto text-[var(--ink-muted)] hover:text-[var(--accent-cny)] cursor-pointer"
+                    >
+                      刪除
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* 新增／編輯商品彈窗（手機全幅好操作） */}
+      {editorOpen && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4">
+          <form
+            onSubmit={(e) => void handleSaveProduct(e)}
+            className="max-h-[92vh] w-full max-w-lg overflow-y-auto border border-[var(--line-soft)] bg-[var(--bg-canvas)] p-5 sm:p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-[var(--line-soft)] pb-3">
+              <h3 className="font-editorial text-base tracking-[0.1em] text-[var(--ink-main)]">
+                {form.id ? "編輯商品" : "新增商品"}
+              </h3>
+              <button
+                type="button"
+                aria-label="關閉視窗"
+                onClick={() => setEditorOpen(false)}
+                className="p-1 text-[var(--ink-muted)] hover:text-[var(--ink-main)] cursor-pointer"
+              >
+                <IconClose className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* 圖片上傳區（自動轉 WebP ＋ 移除 EXIF GPS） */}
+            <div className="space-y-2">
+              <label className="block text-xs tracking-[0.1em] text-[var(--ink-main)]">
+                商品實拍圖（上傳前自動壓縮 WebP 並移除 GPS 定位）
+              </label>
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                disabled={uploading}
+                onChange={(e) => void handleImageFiles(e)}
+                className="block w-full border border-dashed border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-3 text-xs text-[var(--ink-muted)] file:mr-3 file:border-0 file:bg-[var(--ink-main)] file:px-3 file:py-1.5 file:text-xs file:text-[var(--bg-canvas)]"
+              />
+              {uploading && (
+                <p className="text-[11px] text-[var(--accent-camel)]">
+                  正在壓縮並移除 EXIF 定位資訊上傳中...
+                </p>
+              )}
+              {form.images.length > 0 && (
+                <div className="grid grid-cols-4 gap-2 pt-1">
+                  {form.images.map((url, idx) => (
+                    <div
+                      key={url}
+                      className="relative aspect-square overflow-hidden border border-[var(--line-soft)]"
+                    >
+                      <Image src={url} alt={`預覽 ${idx + 1}`} fill sizes="100px" className="object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => removeImageAt(idx)}
+                        className="absolute right-1 top-1 bg-[var(--ink-main)]/80 px-1.5 py-0.5 text-[10px] text-white cursor-pointer"
+                      >
+                        刪
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="sm:col-span-2 space-y-1">
+                <label className="block text-xs text-[var(--ink-main)]">商品名稱 *</label>
+                <input
+                  type="text"
+                  required
+                  value={form.title}
+                  onChange={(e) => setForm({ ...form, title: e.target.value })}
+                  placeholder="例：2027 斗方春聯・天天兜笑著"
+                  className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--accent-camel)]"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs text-[var(--ink-main)]">分類</label>
+                <select
+                  value={form.category}
+                  onChange={(e) =>
+                    setForm({ ...form, category: e.target.value as ProductCategory })
+                  }
+                  className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2 text-xs outline-none"
+                >
+                  {(Object.keys(CATEGORY_LABELS) as ProductCategory[]).map((k) => (
+                    <option key={k} value={k}>
+                      {CATEGORY_LABELS[k]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs text-[var(--ink-main)]">狀態</label>
+                <select
+                  value={form.status}
+                  onChange={(e) =>
+                    setForm({ ...form, status: e.target.value as ProductStatus })
+                  }
+                  className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2 text-xs outline-none"
+                >
+                  {(Object.keys(STATUS_LABELS) as ProductStatus[]).map((k) => (
+                    <option key={k} value={k}>
+                      {STATUS_LABELS[k]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs text-[var(--ink-main)]">售價（NT$）*</label>
+                <input
+                  type="number"
+                  min={0}
+                  required
+                  value={form.price}
+                  onChange={(e) => setForm({ ...form, price: e.target.value })}
+                  className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2 text-sm outline-none"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs text-[var(--ink-main)]">庫存數量 *</label>
+                <input
+                  type="number"
+                  min={0}
+                  required
+                  value={form.stock}
+                  onChange={(e) => setForm({ ...form, stock: e.target.value })}
+                  className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2 text-sm outline-none"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs text-[var(--ink-main)]">網址代碼（留空自動產生）</label>
+                <input
+                  type="text"
+                  value={form.slug}
+                  onChange={(e) => setForm({ ...form, slug: e.target.value })}
+                  placeholder="例：cny-2027-smile"
+                  className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2 text-xs outline-none"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs text-[var(--ink-main)]">預計出貨期</label>
+                <input
+                  type="text"
+                  value={form.estimated_ship_window}
+                  onChange={(e) => setForm({ ...form, estimated_ship_window: e.target.value })}
+                  placeholder="例：下單確認後 3–5 個工作天"
+                  className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2 text-xs outline-none"
+                />
+              </div>
+
+              <div className="sm:col-span-2 space-y-1">
+                <label className="block text-xs text-[var(--ink-main)]">商品說明</label>
+                <textarea
+                  rows={3}
+                  value={form.description}
+                  onChange={(e) => setForm({ ...form, description: e.target.value })}
+                  placeholder="材質、尺寸、手作細節說明..."
+                  className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2 text-xs outline-none"
+                />
+              </div>
+
+              <div className="sm:col-span-2 space-y-1">
+                <label className="block text-xs text-[var(--ink-main)]">保養方式（選填）</label>
+                <input
+                  type="text"
+                  value={form.care_note}
+                  onChange={(e) => setForm({ ...form, care_note: e.target.value })}
+                  placeholder="例：布藝建議手洗陰乾，避免烘乾"
+                  className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2 text-xs outline-none"
+                />
+              </div>
+
+              <div className="sm:col-span-2 flex flex-wrap gap-5 pt-1 text-xs text-[var(--ink-main)]">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.is_featured}
+                    onChange={(e) => setForm({ ...form, is_featured: e.target.checked })}
+                  />
+                  <span>設為首頁主打</span>
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.allow_custom_note}
+                    onChange={(e) => setForm({ ...form, allow_custom_note: e.target.checked })}
+                  />
+                  <span>開啟客製化備註欄</span>
+                </label>
+              </div>
+            </div>
+
+            {formError && (
+              <div className="border border-[var(--accent-cny)]/40 bg-[#FAF1F0] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--accent-cny)]">
+                {formError}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 border-t border-[var(--line-soft)] pt-4 text-xs">
+              <button
+                type="button"
+                onClick={() => setEditorOpen(false)}
+                className="border border-[var(--line-soft)] px-4 py-2 text-[var(--ink-muted)] cursor-pointer"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                disabled={saving || uploading}
+                className="rounded-full border border-[var(--ink-main)] bg-[var(--ink-main)] px-6 py-2 tracking-[0.14em] text-[var(--bg-canvas)] disabled:opacity-50 cursor-pointer"
+              >
+                {saving ? "儲存中..." : "儲存商品"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

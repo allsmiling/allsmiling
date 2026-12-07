@@ -1,0 +1,176 @@
+"use client";
+
+import Image from "next/image";
+import Link from "next/link";
+import { useCart } from "@/components/CartProvider";
+import { IconArrowRight, IconClose } from "@/components/Icons";
+
+const FREE_SHIPPING_THRESHOLD = 1500;
+
+export function CartDrawer() {
+  const { items, drawerOpen, subtotal, closeDrawer, updateQuantity, removeItem } = useCart();
+
+  if (!drawerOpen) return null;
+
+  const remainForFree = Math.max(0, FREE_SHIPPING_THRESHOLD - subtotal);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-black/35"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) closeDrawer();
+      }}
+    >
+      <aside className="flex h-full w-full max-w-md flex-col border-l border-[var(--line-soft)] bg-[var(--bg-canvas)] shadow-xl">
+        <div className="flex items-center justify-between border-b border-[var(--line-soft)] px-5 py-4">
+          <div>
+            <div className="text-[10px] tracking-[0.22em] text-[var(--accent-camel)] uppercase">
+              SHOPPING BAG
+            </div>
+            <h2 className="font-editorial text-base tracking-[0.12em] text-[var(--ink-main)]">
+              我的購物提籃
+            </h2>
+          </div>
+          <button
+            type="button"
+            aria-label="關閉提籃"
+            onClick={closeDrawer}
+            className="p-1.5 text-[var(--ink-muted)] hover:text-[var(--ink-main)] cursor-pointer"
+          >
+            <IconClose className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* 免運進度提示 */}
+        <div className="border-b border-[var(--line-soft)] bg-[var(--bg-band)]/60 px-5 py-2.5 text-[11px] text-[var(--ink-main)]">
+          {remainForFree > 0 ? (
+            <span>
+              再差 <strong>NT$ {remainForFree.toLocaleString("zh-TW")}</strong> 即可享滿 NT$ 1,500 免運
+            </span>
+          ) : (
+            <span>已達滿 NT$ 1,500 免運門檻</span>
+          )}
+        </div>
+
+        {/* 商品清單 */}
+        <div className="flex-1 overflow-y-auto px-5 py-4">
+          {items.length === 0 ? (
+            <div className="flex h-full flex-col items-center justify-center space-y-4 text-center">
+              <p className="text-xs text-[var(--ink-muted)]">提籃目前是空的</p>
+              <Link
+                href="/shop"
+                onClick={closeDrawer}
+                className="rounded-full border border-[var(--ink-main)] px-5 py-2 text-xs tracking-[0.14em] text-[var(--ink-main)] hover:bg-[var(--accent-butter)]"
+              >
+                去逛逛作品
+              </Link>
+            </div>
+          ) : (
+            <ul className="divide-y divide-[var(--line-soft)]/70">
+              {items.map((item) => (
+                <li
+                  key={`${item.productId}::${item.customNote}`}
+                  className="flex gap-3.5 py-4"
+                >
+                  <div className="relative h-16 w-16 shrink-0 overflow-hidden border border-[var(--line-soft)] bg-[var(--bg-surface)]">
+                    {item.image ? (
+                      <Image
+                        src={item.image}
+                        alt={item.title}
+                        fill
+                        sizes="64px"
+                        className="object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full items-center justify-center text-[10px] text-[var(--ink-muted)]">
+                        無圖
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <Link
+                        href={`/product/${item.slug}`}
+                        onClick={closeDrawer}
+                        className="truncate font-editorial text-xs tracking-[0.06em] text-[var(--ink-main)] hover:text-[var(--accent-camel)]"
+                      >
+                        {item.title}
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => removeItem(item.productId, item.customNote)}
+                        className="text-[10px] text-[var(--ink-muted)] hover:text-[var(--accent-cny)] cursor-pointer"
+                      >
+                        移除
+                      </button>
+                    </div>
+
+                    {item.customNote && (
+                      <div className="text-[11px] text-[var(--ink-muted)]">
+                        客製備註：{item.customNote}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between pt-1">
+                      <div className="inline-flex items-center border border-[var(--line-soft)] bg-[var(--bg-surface)] text-xs">
+                        <button
+                          type="button"
+                          aria-label="減少數量"
+                          onClick={() =>
+                            updateQuantity(item.productId, item.customNote, item.quantity - 1)
+                          }
+                          className="px-2 py-0.5 text-[var(--ink-main)] hover:bg-[var(--bg-band)] cursor-pointer"
+                        >
+                          −
+                        </button>
+                        <span className="min-w-[1.8rem] text-center text-[11px]">
+                          {item.quantity}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="增加數量"
+                          onClick={() =>
+                            updateQuantity(item.productId, item.customNote, item.quantity + 1)
+                          }
+                          disabled={item.quantity >= item.maxStock}
+                          className="px-2 py-0.5 text-[var(--ink-main)] hover:bg-[var(--bg-band)] disabled:opacity-40 cursor-pointer"
+                        >
+                          ＋
+                        </button>
+                      </div>
+
+                      <span className="text-xs font-medium text-[var(--ink-main)]">
+                        NT$ {(item.price * item.quantity).toLocaleString("zh-TW")}
+                      </span>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {/* 底部小計與前往結帳 */}
+        {items.length > 0 && (
+          <div className="border-t border-[var(--line-soft)] bg-[var(--bg-surface)] px-5 py-4 space-y-3">
+            <div className="flex items-baseline justify-between">
+              <span className="text-xs text-[var(--ink-muted)]">商品小計（不含運費）</span>
+              <span className="font-editorial text-lg tracking-[0.06em] text-[var(--ink-main)]">
+                NT$ {subtotal.toLocaleString("zh-TW")}
+              </span>
+            </div>
+            <Link
+              href="/checkout"
+              onClick={closeDrawer}
+              className="flex w-full items-center justify-center gap-2 rounded-full border border-[var(--ink-main)] bg-[var(--ink-main)] py-3 text-xs tracking-[0.18em] text-[var(--bg-canvas)] transition hover:opacity-90"
+            >
+              <span>前往填寫取貨資料</span>
+              <IconArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        )}
+      </aside>
+    </div>
+  );
+}
