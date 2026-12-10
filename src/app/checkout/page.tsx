@@ -11,19 +11,11 @@ type ShippingMethod = "711_myship" | "fami_good" | "post";
 type PostPaymentMethod = "line_pay" | "jkopay" | "atm";
 type InvoiceType = "two_part" | "three_part";
 
-const SHIPPING_FEES: Record<ShippingMethod, number> = {
-  "711_myship": 38,
-  fami_good: 39,
-  post: 80,
-};
-
 const SHIPPING_LABELS: Record<ShippingMethod, string> = {
   "711_myship": "7-11 賣貨便（免填地址）",
   fami_good: "全家好賣+（免填地址）",
   post: "郵寄包裹（填地址＋選付款）",
 };
-
-const FREE_SHIPPING_THRESHOLD = 1500;
 
 interface OrderSuccessData {
   orderNo: string;
@@ -33,7 +25,14 @@ interface OrderSuccessData {
 }
 
 export default function CheckoutPage() {
-  const { items, subtotal, clearCart } = useCart();
+  const { items, subtotal, shippingConfig, clearCart } = useCart();
+
+  const shippingFees: Record<ShippingMethod, number> = {
+    "711_myship": shippingConfig.fee711,
+    fami_good: shippingConfig.feeFami,
+    post: shippingConfig.feePost,
+  };
+  const freeShippingThreshold = shippingConfig.freeShippingThreshold;
 
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -60,7 +59,7 @@ export default function CheckoutPage() {
   const [orderResult, setOrderResult] = useState<OrderSuccessData | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
 
-  const shippingFee = subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : SHIPPING_FEES[shippingMethod];
+  const shippingFee = subtotal >= freeShippingThreshold ? 0 : shippingFees[shippingMethod];
   const totalAmount = subtotal + shippingFee;
 
   function handleCityChange(nextCity: string) {
@@ -388,7 +387,7 @@ export default function CheckoutPage() {
                     <span>{SHIPPING_LABELS[m]}</span>
                   </span>
                   <span className="text-[var(--ink-muted)]">
-                    {subtotal >= FREE_SHIPPING_THRESHOLD ? "免運" : `NT$ ${SHIPPING_FEES[m]}`}
+                    {subtotal >= freeShippingThreshold ? "免運" : `NT$ ${shippingFees[m]}`}
                   </span>
                 </label>
               ))}

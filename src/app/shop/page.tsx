@@ -3,9 +3,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
 import {
-  CATEGORY_LABELS,
+  DEFAULT_CATEGORIES,
+  getCategoryLabel,
   STATUS_LABELS,
-  type ProductCategory,
   type ProductRow,
   type StoreSettingsRow,
 } from "@/types/shop";
@@ -18,13 +18,6 @@ export const metadata: Metadata = {
   description: "兜笑了 All Smiling 2027 春聯、手作布藝與原創文創小物線上選購。",
 };
 
-const CATEGORIES: Array<{ key: "all" | ProductCategory; label: string }> = [
-  { key: "all", label: "全部商品" },
-  { key: "cny", label: CATEGORY_LABELS.cny },
-  { key: "fabric", label: CATEGORY_LABELS.fabric },
-  { key: "goods", label: CATEGORY_LABELS.goods },
-];
-
 async function ShopCatalog({
   searchParams,
 }: {
@@ -35,7 +28,7 @@ async function ShopCatalog({
   const activeFilter = params.filter ?? "all";
 
   const supabase = getSupabasePublicServerClient();
-  let products: ProductRow[] = [];
+  let allProducts: ProductRow[] = [];
   let storeSettings: StoreSettingsRow | null = null;
   let loadError: string | null = null;
 
@@ -46,10 +39,6 @@ async function ShopCatalog({
       .in("status", ["in_stock", "preorder", "sold_out"])
       .order("sort_order", { ascending: true })
       .order("created_at", { ascending: false });
-
-    if (activeCategory === "cny" || activeCategory === "fabric" || activeCategory === "goods") {
-      query = query.eq("category", activeCategory);
-    }
 
     if (activeFilter === "in_stock" || activeFilter === "preorder") {
       query = query.eq("status", activeFilter);
@@ -63,13 +52,30 @@ async function ShopCatalog({
     if (productsRes.error) {
       loadError = productsRes.error.message;
     } else {
-      products = (productsRes.data ?? []) as ProductRow[];
+      allProducts = (productsRes.data ?? []) as ProductRow[];
     }
 
     if (settingsRes.data) {
       storeSettings = settingsRes.data as StoreSettingsRow;
     }
   }
+
+  // 動態組合分類篩選清單（阿棠自訂分類 + 目前商品已使用的分類）
+  const dynamicCategories = Array.from(
+    new Set([
+      ...(storeSettings?.custom_categories?.length
+        ? storeSettings.custom_categories
+        : DEFAULT_CATEGORIES),
+      ...allProducts.map((p) => getCategoryLabel(p.category)),
+    ])
+  );
+
+  const products =
+    activeCategory === "all"
+      ? allProducts
+      : allProducts.filter(
+          (p) => p.category === activeCategory || getCategoryLabel(p.category) === activeCategory
+        );
 
   return (
     <>
@@ -90,20 +96,30 @@ async function ShopCatalog({
       {/* 分類與現貨/預購篩選條 */}
       <div className="mt-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          {CATEGORIES.map((cat) => {
-            const isSelected = activeCategory === cat.key;
-            const href = cat.key === "all" ? "/shop" : `/shop?category=${cat.key}`;
+          <Link
+            href="/shop"
+            className={`rounded-full border px-4 py-1.5 text-xs tracking-[0.08em] transition ${
+              activeCategory === "all"
+                ? "border-[var(--ink-main)] bg-[var(--ink-main)] text-[var(--bg-canvas)]"
+                : "border-[var(--line-soft)] bg-[var(--bg-surface)] text-[var(--ink-muted)] hover:border-[var(--ink-main)] hover:text-[var(--ink-main)]"
+            }`}
+          >
+            全部商品
+          </Link>
+          {dynamicCategories.map((catLabel) => {
+            const isSelected =
+              activeCategory === catLabel || getCategoryLabel(activeCategory) === catLabel;
             return (
               <Link
-                key={cat.key}
-                href={href}
-                className={`rounded-full border px-4 py-1.5 text-xs tracking-[0.1em] transition ${
+                key={catLabel}
+                href={`/shop?category=${encodeURIComponent(catLabel)}`}
+                className={`rounded-full border px-4 py-1.5 text-xs tracking-[0.08em] transition ${
                   isSelected
                     ? "border-[var(--ink-main)] bg-[var(--ink-main)] text-[var(--bg-canvas)]"
                     : "border-[var(--line-soft)] bg-[var(--bg-surface)] text-[var(--ink-muted)] hover:border-[var(--ink-main)] hover:text-[var(--ink-main)]"
                 }`}
               >
-                {cat.label}
+                {catLabel}
               </Link>
             );
           })}
@@ -204,12 +220,24 @@ async function ShopCatalog({
                   </div>
 
                   <div className="space-y-1 px-0.5">
-                    <div className="text-[10px] tracking-[0.16em] text-[var(--ink-muted)]">
-                      {CATEGORY_LABELS[item.category]}
+                    <div className="text-xs text-[var(--ink-muted)]">
+                      {getCategoryLabel(item.category)}
                     </div>
-                    <h3 className="font-editorial text-sm leading-snug tracking-[0.06em] text-[var(--ink-main)] group-hover:text-[var(--accent-camel)] transition-colors">
+                    <h3 className="font-editorial text-sm leading-snug tracking-[0.04em] text-[var(--ink-main)] group-hover:text-[var(--accent-camel)] transition-colors">
                       {item.title}
                     </h3>
+                    {item.tags && item.tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {item.tags.slice(0, 3).map((tag) => (
+                          <span
+                            key={tag}
+                            className="border border-[var(--line-soft)] bg-[var(--bg-band)]/70 px-1.5 py-0.5 text-[11px] text-[var(--ink-muted)]"
+                          >
+                            #{tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                     <div className="flex items-baseline justify-between pt-0.5">
                       <span className="text-xs tracking-[0.08em] text-[var(--ink-main)]">
                         NT$ {item.price.toLocaleString("zh-TW")}

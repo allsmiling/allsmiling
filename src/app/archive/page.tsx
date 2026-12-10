@@ -6,7 +6,7 @@ import { IconHeart } from "@/components/Icons";
 import { ArchiveWishButton } from "@/components/ArchiveWishButton";
 import { SmilingLoader } from "@/components/SmilingLoader";
 import { getSupabasePublicServerClient } from "@/lib/supabase/server";
-import { CATEGORY_LABELS, type ProductRow } from "@/types/shop";
+import { getCategoryLabel, type ProductRow } from "@/types/shop";
 
 export const metadata: Metadata = {
   title: "過往作品集",
@@ -73,8 +73,8 @@ async function ArchiveGallery() {
               )}
             </div>
             <div className="space-y-0.5">
-              <div className="text-[10px] tracking-[0.16em] text-[var(--ink-muted)]">
-                {CATEGORY_LABELS[item.category]}
+              <div className="text-xs text-[var(--ink-muted)]">
+                {getCategoryLabel(item.category)}
               </div>
               <h3 className="font-editorial text-sm tracking-[0.06em] text-[var(--ink-main)]">
                 {item.title}

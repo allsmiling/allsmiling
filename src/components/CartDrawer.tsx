@@ -5,14 +5,15 @@ import Link from "next/link";
 import { useCart } from "@/components/CartProvider";
 import { IconArrowRight, IconClose } from "@/components/Icons";
 
-const FREE_SHIPPING_THRESHOLD = 1500;
-
 export function CartDrawer() {
-  const { items, drawerOpen, subtotal, closeDrawer, updateQuantity, removeItem } = useCart();
+  const { items, drawerOpen, subtotal, shippingConfig, closeDrawer, updateQuantity, removeItem } =
+    useCart();
 
   if (!drawerOpen) return null;
 
-  const remainForFree = Math.max(0, FREE_SHIPPING_THRESHOLD - subtotal);
+  const threshold = shippingConfig.freeShippingThreshold;
+  const hasFreePromo = threshold < 999999;
+  const remainForFree = Math.max(0, threshold - subtotal);
 
   return (
     <div
@@ -41,16 +42,21 @@ export function CartDrawer() {
           </button>
         </div>
 
-        {/* 免運進度提示 */}
-        <div className="border-b border-[var(--line-soft)] bg-[var(--bg-band)]/60 px-5 py-2.5 text-[11px] text-[var(--ink-main)]">
-          {remainForFree > 0 ? (
-            <span>
-              再差 <strong>NT$ {remainForFree.toLocaleString("zh-TW")}</strong> 即可享滿 NT$ 1,500 免運
-            </span>
-          ) : (
-            <span>已達滿 NT$ 1,500 免運門檻</span>
-          )}
-        </div>
+        {/* 動態免運進度提示（依阿棠後台活動設定即時更新） */}
+        {hasFreePromo && (
+          <div className="border-b border-[var(--line-soft)] bg-[var(--bg-band)]/60 px-5 py-2.5 text-xs text-[var(--ink-main)]">
+            {threshold === 0 ? (
+              <span>目前活動：全館不限金額免運</span>
+            ) : remainForFree > 0 ? (
+              <span>
+                再差 <strong>NT$ {remainForFree.toLocaleString("zh-TW")}</strong> 即可享滿 NT${" "}
+                {threshold.toLocaleString("zh-TW")} 免運
+              </span>
+            ) : (
+              <span>已達滿 NT$ {threshold.toLocaleString("zh-TW")} 免運門檻</span>
+            )}
+          </div>
+        )}
 
         {/* 商品清單 */}
         <div className="flex-1 overflow-y-auto px-5 py-4">

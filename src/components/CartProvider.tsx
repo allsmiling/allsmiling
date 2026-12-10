@@ -10,6 +10,21 @@ import {
   type ReactNode,
 } from "react";
 import type { ProductStatus } from "@/types/shop";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+
+export interface ShippingConfig {
+  freeShippingThreshold: number;
+  fee711: number;
+  feeFami: number;
+  feePost: number;
+}
+
+const DEFAULT_SHIPPING_CONFIG: ShippingConfig = {
+  freeShippingThreshold: 1500,
+  fee711: 38,
+  feeFami: 39,
+  feePost: 80,
+};
 
 export interface CartItem {
   productId: string;
@@ -28,6 +43,7 @@ interface CartContextValue {
   drawerOpen: boolean;
   totalCount: number;
   subtotal: number;
+  shippingConfig: ShippingConfig;
   openDrawer: () => void;
   closeDrawer: () => void;
   addItem: (item: Omit<CartItem, "quantity" | "customNote">, qty?: number, customNote?: string) => void;
@@ -43,6 +59,29 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [hydrated, setHydrated] = useState(false);
+  const [shippingConfig, setShippingConfig] = useState<ShippingConfig>(DEFAULT_SHIPPING_CONFIG);
+
+  useEffect(() => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+    void supabase
+      .from("store_settings")
+      .select("free_shipping_threshold, shipping_fee_711, shipping_fee_fami, shipping_fee_post")
+      .eq("id", 1)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!data) return;
+        setShippingConfig({
+          freeShippingThreshold:
+            typeof data.free_shipping_threshold === "number"
+              ? data.free_shipping_threshold
+              : 1500,
+          fee711: typeof data.shipping_fee_711 === "number" ? data.shipping_fee_711 : 38,
+          feeFami: typeof data.shipping_fee_fami === "number" ? data.shipping_fee_fami : 39,
+          feePost: typeof data.shipping_fee_post === "number" ? data.shipping_fee_post : 80,
+        });
+      });
+  }, []);
 
   useEffect(() => {
     try {
@@ -150,6 +189,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       drawerOpen,
       totalCount,
       subtotal,
+      shippingConfig,
       openDrawer,
       closeDrawer,
       addItem,
@@ -162,6 +202,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       drawerOpen,
       totalCount,
       subtotal,
+      shippingConfig,
       openDrawer,
       closeDrawer,
       addItem,

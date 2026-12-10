@@ -1,4 +1,4 @@
-export type ProductCategory = "cny" | "fabric" | "goods";
+export type ProductCategory = string;
 
 export type ProductStatus =
   | "draft"
@@ -14,6 +14,7 @@ export interface ProductRow {
   title: string;
   subtitle: string;
   category: ProductCategory;
+  tags?: string[];
   status: ProductStatus;
   price: number;
   stock: number;
@@ -43,14 +44,28 @@ export interface StoreSettingsRow {
   shipping_fee_fami: number;
   shipping_fee_post: number;
   free_shipping_threshold: number;
+  custom_categories?: string[];
   updated_at: string;
 }
 
-export const CATEGORY_LABELS: Record<ProductCategory, string> = {
-  cny: "2027 春聯・紅包",
+export const DEFAULT_CATEGORIES: string[] = [
+  "春聯・紅包",
+  "圍兜・手帕",
+  "平安符袋・布藝",
+  "胸章・吊飾",
+  "3D列印・小物",
+  "客製手繪",
+];
+
+export const CATEGORY_LABELS: Record<string, string> = {
+  cny: "春聯・紅包",
   fabric: "手作布藝",
   goods: "文創小物",
 };
+
+export function getCategoryLabel(category: string): string {
+  return CATEGORY_LABELS[category] ?? category;
+}
 
 export const STATUS_LABELS: Record<ProductStatus, string> = {
   draft: "草稿",

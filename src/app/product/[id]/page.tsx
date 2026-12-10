@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { BRAND } from "@/lib/constants";
 import { getSupabasePublicServerClient } from "@/lib/supabase/server";
-import { CATEGORY_LABELS, STATUS_LABELS, type ProductRow } from "@/types/shop";
+import { getCategoryLabel, STATUS_LABELS, type ProductRow } from "@/types/shop";
 import { IconArrowRight } from "@/components/Icons";
 import { CopyShareButton } from "@/components/CopyShareButton";
 import { AddToBagControl } from "@/components/AddToBagControl";
@@ -135,14 +135,26 @@ async function ProductDetailContent({ params }: PageProps) {
         {/* 右側：商品資訊、預購期、保養方式與分享按鈕 */}
         <div className="md:col-span-6 space-y-6">
           <div className="space-y-2.5 border-b border-[var(--line-soft)] pb-5">
-            <div className="flex items-center gap-2 text-[10px] tracking-[0.2em] text-[var(--accent-camel)] uppercase">
-              <span>{CATEGORY_LABELS[product.category]}</span>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--accent-camel)]">
+              <span>{getCategoryLabel(product.category)}</span>
               <span>·</span>
               <span>{isSoldOut ? "售罄" : STATUS_LABELS[product.status]}</span>
             </div>
-            <h1 className="font-editorial text-2xl tracking-[0.08em] text-[var(--ink-main)]">
+            <h1 className="font-editorial text-2xl tracking-[0.06em] text-[var(--ink-main)]">
               {product.title}
             </h1>
+            {product.tags && product.tags.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {product.tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="border border-[var(--line-soft)] bg-[var(--bg-band)]/70 px-2 py-0.5 text-xs text-[var(--ink-muted)]"
+                  >
+                    #{tag}
+                  </span>
+                ))}
+              </div>
+            )}
             {product.subtitle && (
               <p className="text-xs text-[var(--ink-muted)]">{product.subtitle}</p>
             )}

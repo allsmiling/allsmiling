@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { BRAND } from "@/lib/constants";
 import { IconArrowRight, IconBag, IconChat, IconPackage } from "@/components/Icons";
 import { getSupabasePublicServerClient } from "@/lib/supabase/server";
-import { CATEGORY_LABELS, STATUS_LABELS, type ProductRow } from "@/types/shop";
+import { getCategoryLabel, STATUS_LABELS, type ProductRow } from "@/types/shop";
 
 async function FeaturedProductsRow() {
   const supabase = getSupabasePublicServerClient();
@@ -45,8 +45,8 @@ async function FeaturedProductsRow() {
             </span>
           </div>
           <div className="space-y-0.5">
-            <div className="text-[10px] tracking-[0.14em] text-[var(--ink-muted)]">
-              {CATEGORY_LABELS[item.category]}
+            <div className="text-xs text-[var(--ink-muted)]">
+              {getCategoryLabel(item.category)}
             </div>
             <h3 className="font-editorial text-sm tracking-[0.06em] text-[var(--ink-main)] group-hover:text-[var(--accent-camel)] transition-colors">
               {item.title}

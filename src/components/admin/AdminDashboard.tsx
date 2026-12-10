@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  CATEGORY_LABELS,
+  DEFAULT_CATEGORIES,
+  getCategoryLabel,
   STATUS_LABELS,
   type ProductCategory,
   type ProductRow,
@@ -15,6 +16,7 @@ import {
 import { uploadProductImage } from "@/lib/imageUpload";
 import { IconClose } from "@/components/Icons";
 import { OrdersManager } from "@/components/admin/OrdersManager";
+import { PrepSummaryManager } from "@/components/admin/PrepSummaryManager";
 import { SmilingLoader } from "@/components/SmilingLoader";
 
 interface AdminDashboardProps {
@@ -29,6 +31,7 @@ interface ProductFormState {
   subtitle: string;
   slug: string;
   category: ProductCategory;
+  tagsText: string;
   status: ProductStatus;
   price: string;
   stock: string;
@@ -46,7 +49,8 @@ const EMPTY_FORM: ProductFormState = {
   title: "",
   subtitle: "",
   slug: "",
-  category: "cny",
+  category: DEFAULT_CATEGORIES[0],
+  tagsText: "",
   status: "draft",
   price: "100",
   stock: "10",
@@ -69,7 +73,7 @@ function generateSlug(title: string): string {
 }
 
 export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboardProps) {
-  const [activeTab, setActiveTab] = useState<"orders" | "products">("orders");
+  const [activeTab, setActiveTab] = useState<"orders" | "prep" | "products">("orders");
   const [products, setProducts] = useState<ProductRow[]>([]);
   const [settings, setSettings] = useState<StoreSettingsRow | null>(null);
   const [loading, setLoading] = useState(true);
@@ -82,6 +86,14 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
   const [form, setForm] = useState<ProductFormState>(EMPTY_FORM);
   const [formError, setFormError] = useState<string | null>(null);
   const [pauseMessageDraft, setPauseMessageDraft] = useState("");
+  const [newCategoryName, setNewCategoryName] = useState("");
+
+  // 運費與滿額免運活動設定
+  const [shippingEditorOpen, setShippingEditorOpen] = useState(false);
+  const [freeThresholdDraft, setFreeThresholdDraft] = useState("1500");
+  const [fee711Draft, setFee711Draft] = useState("38");
+  const [feeFamiDraft, setFeeFamiDraft] = useState("39");
+  const [feePostDraft, setFeePostDraft] = useState("80");
 
   const [pwOpen, setPwOpen] = useState(false);
   const [newPassword, setNewPassword] = useState("");
@@ -113,6 +125,10 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
       const s = settingsRes.data as StoreSettingsRow;
       setSettings(s);
       setPauseMessageDraft(s.pause_message);
+      setFreeThresholdDraft(String(s.free_shipping_threshold ?? 1500));
+      setFee711Draft(String(s.shipping_fee_711 ?? 38));
+      setFeeFamiDraft(String(s.shipping_fee_fami ?? 39));
+      setFeePostDraft(String(s.shipping_fee_post ?? 80));
     }
     setLoading(false);
   }, [supabase, showToast]);
@@ -158,8 +174,83 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
     showToast("已更新暫停接單公告文字");
   }
 
+  async function saveShippingSettings() {
+    if (!settings) return;
+    const freeThreshold = Math.max(0, Number.parseInt(freeThresholdDraft, 10) || 0);
+    const fee711 = Math.max(0, Number.parseInt(fee711Draft, 10) || 0);
+    const feeFami = Math.max(0, Number.parseInt(feeFamiDraft, 10) || 0);
+    const feePost = Math.max(0, Number.parseInt(feePostDraft, 10) || 0);
+
+    const { error } = await supabase
+      .from("store_settings")
+      .update({
+        free_shipping_threshold: freeThreshold,
+        shipping_fee_711: fee711,
+        shipping_fee_fami: feeFami,
+        shipping_fee_post: feePost,
+      })
+      .eq("id", 1);
+
+    if (error) {
+      showToast(`更新運費設定失敗：${error.message}`);
+      return;
+    }
+
+    setSettings({
+      ...settings,
+      free_shipping_threshold: freeThreshold,
+      shipping_fee_711: fee711,
+      shipping_fee_fami: feeFami,
+      shipping_fee_post: feePost,
+    });
+    setShippingEditorOpen(false);
+    showToast(
+      freeThreshold === 0
+        ? "已更新為「全館免運」活動！"
+        : freeThreshold >= 999999
+          ? "已更新為「暫無滿額免運活動」"
+          : `已更新滿額免運門檻為 NT$ ${freeThreshold.toLocaleString("zh-TW")}`
+    );
+  }
+
+  const availableCategories =
+    settings?.custom_categories && settings.custom_categories.length > 0
+      ? settings.custom_categories
+      : DEFAULT_CATEGORIES;
+
+  async function handleAddCustomCategory() {
+    const trimmed = newCategoryName.trim();
+    if (!trimmed) return;
+    if (availableCategories.includes(trimmed)) {
+      setForm((prev) => ({ ...prev, category: trimmed }));
+      setNewCategoryName("");
+      return;
+    }
+
+    const nextList = [...availableCategories, trimmed];
+    const { error } = await supabase
+      .from("store_settings")
+      .update({ custom_categories: nextList })
+      .eq("id", 1);
+
+    if (error) {
+      showToast(`新增分類失敗（請確認已執行最新 SQL）：${error.message}`);
+      return;
+    }
+
+    if (settings) {
+      setSettings({ ...settings, custom_categories: nextList });
+    }
+    setForm((prev) => ({ ...prev, category: trimmed }));
+    setNewCategoryName("");
+    showToast(`已新增並套用分類「${trimmed}」`);
+  }
+
   function openNewProduct() {
-    setForm(EMPTY_FORM);
+    setForm({
+      ...EMPTY_FORM,
+      category: availableCategories[0] ?? DEFAULT_CATEGORIES[0],
+    });
     setFormError(null);
     setEditorOpen(true);
   }
@@ -171,7 +262,8 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
       title: p.title,
       subtitle: p.subtitle,
       slug: p.slug,
-      category: p.category,
+      category: getCategoryLabel(p.category),
+      tagsText: (p.tags ?? []).join(", "),
       status: p.status,
       price: String(p.price),
       stock: String(p.stock),
@@ -228,11 +320,17 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
     const stockNum = Math.max(0, Number.parseInt(form.stock, 10) || 0);
     const slug = form.slug.trim() || generateSlug(title);
 
+    const parsedTags = form.tagsText
+      .split(/[,，、\s]+/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+
     const payload = {
       title,
       subtitle: form.subtitle.trim(),
       slug,
       category: form.category,
+      tags: parsedTags,
       status: form.status,
       price: priceNum,
       stock: stockNum,
@@ -445,53 +543,171 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
           </div>
 
           {settings && (
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <input
-                type="text"
-                value={pauseMessageDraft}
-                onChange={(e) => setPauseMessageDraft(e.target.value)}
-                placeholder="暫停接單時的前台公告文字..."
-                className="flex-1 border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-3 py-2 text-xs outline-none focus:border-[var(--accent-camel)]"
-              />
-              <button
-                type="button"
-                onClick={() => void savePauseMessage()}
-                className="border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-4 py-2 text-xs text-[var(--ink-main)] hover:border-[var(--ink-main)] cursor-pointer"
-              >
-                儲存公告字句
-              </button>
+            <div className="space-y-3">
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="text"
+                  value={pauseMessageDraft}
+                  onChange={(e) => setPauseMessageDraft(e.target.value)}
+                  placeholder="暫停接單時的前台公告文字..."
+                  className="flex-1 border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-3 py-2 text-xs outline-none focus:border-[var(--accent-camel)]"
+                />
+                <button
+                  type="button"
+                  onClick={() => void savePauseMessage()}
+                  className="border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-4 py-2 text-xs text-[var(--ink-main)] hover:border-[var(--ink-main)] cursor-pointer"
+                >
+                  儲存公告字句
+                </button>
+              </div>
+
+              {/* 活動滿額免運與運費即時設定 */}
+              <div className="border-t border-[var(--line-soft)] pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="text-[var(--ink-main)]">
+                    目前運費設定：
+                    <strong>
+                      {settings.free_shipping_threshold === 0
+                        ? "全館免運"
+                        : settings.free_shipping_threshold >= 999999
+                          ? "目前無滿額免運"
+                          : `滿 NT$ ${settings.free_shipping_threshold.toLocaleString("zh-TW")} 免運`}
+                    </strong>
+                    <span className="ml-2 text-[var(--ink-muted)]">
+                      （7-11 ${settings.shipping_fee_711}／全家 ${settings.shipping_fee_fami}／郵寄 ${settings.shipping_fee_post}）
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShippingEditorOpen((prev) => !prev)}
+                    className="border border-[var(--ink-main)] bg-[var(--bg-canvas)] px-3 py-1 text-xs text-[var(--ink-main)] hover:bg-[var(--accent-butter)] cursor-pointer"
+                  >
+                    {shippingEditorOpen ? "收起免運設定" : "修改免運門檻／運費"}
+                  </button>
+                </div>
+
+                {shippingEditorOpen && (
+                  <div className="mt-3 space-y-3 border border-[var(--line-soft)] bg-[var(--bg-canvas)] p-3.5 text-xs">
+                    <div className="flex flex-wrap gap-1.5">
+                      <span className="text-[var(--ink-muted)] self-center mr-1">活動快選：</span>
+                      {[
+                        { label: "全館免運 ($0)", value: "0" },
+                        { label: "滿 $800 免運", value: "800" },
+                        { label: "滿 $1000 免運", value: "1000" },
+                        { label: "滿 $1500 免運", value: "1500" },
+                        { label: "暫不免運", value: "999999" },
+                      ].map((preset) => (
+                        <button
+                          key={preset.value}
+                          type="button"
+                          onClick={() => setFreeThresholdDraft(preset.value)}
+                          className="border border-[var(--line-soft)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs hover:border-[var(--ink-main)] cursor-pointer"
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                      <label className="space-y-1">
+                        <span className="block text-[var(--ink-main)]">滿額免運門檻</span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={freeThresholdDraft}
+                          onChange={(e) => setFreeThresholdDraft(e.target.value)}
+                          className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-sm"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="block text-[var(--ink-main)]">7-11 賣貨便運費</span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={fee711Draft}
+                          onChange={(e) => setFee711Draft(e.target.value)}
+                          className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-sm"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="block text-[var(--ink-main)]">全家好賣+運費</span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={feeFamiDraft}
+                          onChange={(e) => setFeeFamiDraft(e.target.value)}
+                          className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-sm"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="block text-[var(--ink-main)]">郵寄包裹運費</span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={feePostDraft}
+                          onChange={(e) => setFeePostDraft(e.target.value)}
+                          className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-sm"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => void saveShippingSettings()}
+                        className="rounded-full bg-[var(--ink-main)] px-5 py-1.5 text-xs text-[var(--bg-canvas)] cursor-pointer"
+                      >
+                        儲存運費與免運門檻
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </section>
 
-        {/* 雙分頁切換：訂單管理 SOP / 商品與庫存管理 */}
-        <div className="no-print grid grid-cols-2 border border-[var(--line-soft)] bg-[var(--bg-surface)] p-1 text-xs">
+        {/* 三分頁切換：訂單管理 / 備料與總覽 / 商品與庫存 */}
+        <div className="no-print grid grid-cols-3 border border-[var(--line-soft)] bg-[var(--bg-surface)] p-1 text-xs">
           <button
             type="button"
             onClick={() => setActiveTab("orders")}
-            className={`py-2.5 tracking-[0.12em] transition cursor-pointer ${
+            className={`py-2.5 tracking-[0.06em] transition cursor-pointer ${
               activeTab === "orders"
                 ? "bg-[var(--ink-main)] text-[var(--bg-canvas)]"
                 : "text-[var(--ink-muted)] hover:text-[var(--ink-main)]"
             }`}
           >
-            訂單管理（併單・拆單・印貨單）
+            訂單管理
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("prep")}
+            className={`py-2.5 tracking-[0.06em] transition cursor-pointer ${
+              activeTab === "prep"
+                ? "bg-[var(--ink-main)] text-[var(--bg-canvas)]"
+                : "text-[var(--ink-muted)] hover:text-[var(--ink-main)]"
+            }`}
+          >
+            備料與總覽
           </button>
           <button
             type="button"
             onClick={() => setActiveTab("products")}
-            className={`py-2.5 tracking-[0.12em] transition cursor-pointer ${
+            className={`py-2.5 tracking-[0.06em] transition cursor-pointer ${
               activeTab === "products"
                 ? "bg-[var(--ink-main)] text-[var(--bg-canvas)]"
                 : "text-[var(--ink-muted)] hover:text-[var(--ink-main)]"
             }`}
           >
-            商品與庫存（{products.length}）
+            商品庫存 ({products.length})
           </button>
         </div>
 
         {activeTab === "orders" ? (
           <OrdersManager supabase={supabase} settings={settings} showToast={showToast} />
+        ) : activeTab === "prep" ? (
+          <PrepSummaryManager supabase={supabase} products={products} showToast={showToast} />
         ) : (
         /* 商品管理操作列 */
         <section className="no-print space-y-4">
@@ -562,8 +778,8 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
 
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] tracking-[0.14em] text-[var(--accent-camel)]">
-                          {CATEGORY_LABELS[p.category]}
+                        <span className="text-xs font-bold tracking-[0.08em] text-[var(--accent-camel)]">
+                          {getCategoryLabel(p.category)}
                         </span>
                         <select
                           aria-label={`切換 ${p.title} 狀態`}
@@ -779,21 +995,52 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
                 />
               </div>
 
-              <div className="space-y-1">
-                <label className="block text-xs text-[var(--ink-main)]">分類</label>
-                <select
-                  value={form.category}
-                  onChange={(e) =>
-                    setForm({ ...form, category: e.target.value as ProductCategory })
-                  }
+              <div className="sm:col-span-2 space-y-2">
+                <label className="block text-xs text-[var(--ink-main)]">
+                  商品分類（可選現有分類，或在下方直接新增自訂分類）
+                </label>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <select
+                    value={form.category}
+                    onChange={(e) => setForm({ ...form, category: e.target.value })}
+                    className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2 text-xs outline-none"
+                  >
+                    {Array.from(new Set([...availableCategories, form.category])).map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={newCategoryName}
+                      onChange={(e) => setNewCategoryName(e.target.value)}
+                      placeholder="輸入新分類（如 彌月禮盒）"
+                      className="flex-1 min-w-0 border border-[var(--line-soft)] bg-[var(--bg-surface)] px-2.5 py-2 text-xs outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleAddCustomCategory()}
+                      className="shrink-0 border border-[var(--ink-main)] bg-[var(--accent-butter)] px-3 py-2 text-xs text-[var(--ink-main)] cursor-pointer"
+                    >
+                      ＋新增
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="sm:col-span-2 space-y-1.5">
+                <label className="block text-xs text-[var(--ink-main)]">
+                  商品標籤 / Tip（多個請用逗號或空白隔開，可標記特色或包材尺寸）
+                </label>
+                <input
+                  type="text"
+                  value={form.tagsText}
+                  onChange={(e) => setForm({ ...form, tagsText: e.target.value })}
+                  placeholder="例：2027馬年, 限量現貨, 彌月禮, 小紙箱"
                   className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2 text-xs outline-none"
-                >
-                  {(Object.keys(CATEGORY_LABELS) as ProductCategory[]).map((k) => (
-                    <option key={k} value={k}>
-                      {CATEGORY_LABELS[k]}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
 
               <div className="space-y-1">
