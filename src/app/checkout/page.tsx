@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useCart } from "@/components/CartProvider";
 import { BRAND } from "@/lib/constants";
 import { TW_ADDRESS_DATA, TW_CITIES } from "@/lib/twAddress";
@@ -58,6 +58,16 @@ export default function CheckoutPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [orderResult, setOrderResult] = useState<OrderSuccessData | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
+
+  // 手機送出訂單後強制捲回最頂端，立即呈現訂單完成資訊（避免停在頁尾）
+  useEffect(() => {
+    if (!orderResult) return;
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    const raf = requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [orderResult]);
 
   const shippingFee = subtotal >= freeShippingThreshold ? 0 : shippingFees[shippingMethod];
   const totalAmount = subtotal + shippingFee;
@@ -232,9 +242,10 @@ export default function CheckoutPage() {
               href={`https://line.me/R/oaMessage/${BRAND.lineAtId}/?${encodeURIComponent(orderResult.summaryText)}`}
               target="_blank"
               rel="noreferrer"
+              onClick={() => void copySummaryAndOpenLine()}
               className="inline-flex items-center gap-2 rounded-full border border-[var(--ink-main)] bg-[var(--accent-butter)] px-6 py-2.5 text-xs tracking-[0.12em] text-[var(--ink-main)] hover:bg-[var(--ink-main)] hover:text-[var(--bg-canvas)]"
             >
-              <span>一鍵帶入訂單傳給 LINE@（{BRAND.lineAtId}）</span>
+              <span>請按此複製訂單回傳官方Line@</span>
               <IconArrowRight className="h-3.5 w-3.5" />
             </a>
             <button
@@ -242,7 +253,7 @@ export default function CheckoutPage() {
               onClick={() => void copySummaryAndOpenLine()}
               className="rounded-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-5 py-2.5 text-xs tracking-[0.12em] text-[var(--ink-main)] hover:border-[var(--ink-main)] cursor-pointer"
             >
-              {copiedSummary ? "已複製訂單文字！" : "手動複製訂單文字"}
+              {copiedSummary ? "已複製訂單文字！" : "僅複製訂單文字"}
             </button>
             {orderResult.shippingMethod === "711_myship" && (
               <a

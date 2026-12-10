@@ -103,7 +103,7 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [trackingDrafts, setTrackingDrafts] = useState<Record<string, string>>({});
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
-  const [printOrder, setPrintOrder] = useState<OrderRow | null>(null);
+  const [printOrders, setPrintOrders] = useState<OrderRow[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const loadOrders = useCallback(async () => {
@@ -501,42 +501,204 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
     );
   });
 
+  const selectableFilteredIds = filteredOrders
+    .filter((o) => o.status !== "cancelled" && o.status !== "expired")
+    .map((o) => o.id);
+
+  const isAllFilteredSelected =
+    selectableFilteredIds.length > 0 &&
+    selectableFilteredIds.every((id) => selectedIds.includes(id));
+
+  function toggleSelectAllFiltered() {
+    if (isAllFilteredSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !selectableFilteredIds.includes(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...selectableFilteredIds])));
+    }
+  }
+
+  function handleBatchPrintA5() {
+    const targets = orders.filter((o) => selectedIds.includes(o.id));
+    if (targets.length === 0) {
+      showToast("請先勾選或全選要列印的訂單");
+      return;
+    }
+    setPrintOrders(targets);
+  }
+
+  function handleExportPrepCsv() {
+    const targets =
+      selectedIds.length > 0
+        ? orders.filter((o) => selectedIds.includes(o.id))
+        : filteredOrders.filter((o) => o.status !== "cancelled" && o.status !== "expired");
+
+    if (targets.length === 0) {
+      showToast("目前沒有可匯出的訂單");
+      return;
+    }
+
+    const escapeCsv = (val: string | number) => {
+      const s = String(val ?? "");
+      if (/[",\n\r]/.test(s)) {
+        return `"${s.replace(/"/g, '""')}"`;
+      }
+      return s;
+    };
+
+    // 第一區：商品備貨總數彙總（看包材與製作總數用）
+    const summaryMap = new Map<
+      string,
+      { title: string; status: string; qty: number; orderIds: Set<string> }
+    >();
+    let grandTotalQty = 0;
+
+    for (const o of targets) {
+      for (const item of o.order_items ?? []) {
+        const stLabel = item.product_status_snapshot === "preorder" ? "預購" : "現貨";
+        const key = `${item.product_title}__${stLabel}`;
+        const cur = summaryMap.get(key) ?? {
+          title: item.product_title,
+          status: stLabel,
+          qty: 0,
+          orderIds: new Set<string>(),
+        };
+        cur.qty += item.quantity;
+        cur.orderIds.add(o.id);
+        grandTotalQty += item.quantity;
+        summaryMap.set(key, cur);
+      }
+    }
+
+    const rows: string[] = [];
+    rows.push(["【備貨總數彙總】", `共 ${targets.length} 筆訂單`, `總件數 ${grandTotalQty} 件`].map(escapeCsv).join(","));
+    rows.push(["商品名稱", "現貨/預購", "備貨總件數", "涉及訂單數"].map(escapeCsv).join(","));
+
+    Array.from(summaryMap.values())
+      .sort((a, b) => b.qty - a.qty)
+      .forEach((s) => {
+        rows.push([s.title, s.status, s.qty, s.orderIds.size].map(escapeCsv).join(","));
+      });
+
+    rows.push("");
+    rows.push(["【逐筆訂單備貨明細】"].map(escapeCsv).join(","));
+    rows.push(
+      ["單號", "訂單狀態", "訂購人", "取貨方式", "商品名稱", "現貨/預購", "數量", "客製備註", "顧客備註"]
+        .map(escapeCsv)
+        .join(",")
+    );
+
+    for (const o of targets) {
+      for (const item of o.order_items ?? []) {
+        rows.push(
+          [
+            o.order_no,
+            ORDER_STATUS_LABELS[o.status],
+            o.customer_name,
+            SHIPPING_METHOD_LABELS[o.shipping_method],
+            item.product_title,
+            item.product_status_snapshot === "preorder" ? "預購" : "現貨",
+            item.quantity,
+            item.custom_note,
+            o.customer_note,
+          ]
+            .map(escapeCsv)
+            .join(",")
+        );
+      }
+    }
+
+    // 加上 UTF-8 BOM 確保 Excel / Numbers / Google 試算表中文不亂碼
+    const csvContent = "\uFEFF" + rows.join("\r\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const now = new Date();
+    const dateStamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(
+      now.getDate()
+    ).padStart(2, "0")}`;
+
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `兜笑了備貨清單-${dateStamp}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    showToast(`已匯出 ${targets.length} 筆訂單（共 ${grandTotalQty} 件）的備貨清單 CSV`);
+  }
+
   return (
     <div className="space-y-4">
-      {/* 搜尋、併單與重新整理列 */}
-      <div className="no-print flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <input
-          type="text"
-          value={searchText}
-          onChange={(e) => setSearchText(e.target.value)}
-          placeholder="搜尋單號、姓名、手機或 LINE 名稱..."
-          className="flex-1 border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs outline-none focus:border-[var(--accent-camel)]"
-        />
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+      {/* 搜尋、批次操作（全選／批次列印／匯出備貨清單／併單）與重新整理列 */}
+      <div className="no-print space-y-2.5">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <input
+            type="text"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            placeholder="搜尋單號、姓名、手機或 LINE 名稱..."
+            className="flex-1 border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs outline-none focus:border-[var(--accent-camel)]"
+          />
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <button
+              type="button"
+              disabled={busyId === "release-expired"}
+              onClick={() => void handleReleaseExpired()}
+              className="border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-1.5 text-[var(--ink-muted)] hover:border-[var(--ink-main)] hover:text-[var(--ink-main)] disabled:opacity-50 cursor-pointer"
+            >
+              釋放逾 48h 未回報
+            </button>
+            <button
+              type="button"
+              onClick={() => void loadOrders()}
+              className="border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-1.5 text-[var(--ink-main)] hover:border-[var(--ink-main)] cursor-pointer"
+            >
+              重新整理
+            </button>
+          </div>
+        </div>
+
+        {/* 批次工具列：全選、批次列印 A5 貨單、匯出備貨清單、併單 */}
+        <div className="flex flex-wrap items-center gap-2 border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs">
+          <button
+            type="button"
+            disabled={selectableFilteredIds.length === 0}
+            onClick={toggleSelectAllFiltered}
+            className="border border-[var(--ink-main)] bg-[var(--bg-canvas)] px-3 py-1 text-[var(--ink-main)] hover:bg-[var(--accent-butter)] disabled:opacity-40 cursor-pointer"
+          >
+            {isAllFilteredSelected
+              ? `取消全選（${selectableFilteredIds.length}）`
+              : `全選目前列表（${selectableFilteredIds.length}）`}
+          </button>
+
+          <button
+            type="button"
+            disabled={selectedIds.length === 0}
+            onClick={handleBatchPrintA5}
+            className="border border-[var(--ink-main)] bg-[var(--ink-main)] px-3.5 py-1 text-[var(--bg-canvas)] hover:opacity-90 disabled:opacity-40 cursor-pointer"
+          >
+            批次列印 A5 貨單{selectedIds.length > 0 ? `（${selectedIds.length} 筆）` : ""}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportPrepCsv}
+            className="border border-[var(--ink-main)] bg-[var(--accent-butter)] px-3.5 py-1 text-[var(--ink-main)] hover:bg-[var(--ink-main)] hover:text-[var(--bg-canvas)] cursor-pointer"
+          >
+            {selectedIds.length > 0
+              ? `匯出備貨清單 CSV（已選 ${selectedIds.length} 筆）`
+              : "全選匯出備貨清單 CSV"}
+          </button>
+
           {selectedIds.length >= 2 && (
             <button
               type="button"
               onClick={() => void handleMergeSelected()}
-              className="rounded-full border border-[var(--ink-main)] bg-[var(--accent-butter)] px-4 py-1.5 text-[var(--ink-main)] hover:bg-[var(--ink-main)] hover:text-[var(--bg-canvas)] cursor-pointer"
+              className="border border-[var(--accent-camel)] bg-[var(--bg-canvas)] px-3.5 py-1 text-[var(--ink-main)] hover:bg-[var(--accent-butter)] cursor-pointer"
             >
               併單省運費（已選 {selectedIds.length} 筆）
             </button>
           )}
-          <button
-            type="button"
-            disabled={busyId === "release-expired"}
-            onClick={() => void handleReleaseExpired()}
-            className="border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-[var(--ink-muted)] hover:border-[var(--ink-main)] hover:text-[var(--ink-main)] disabled:opacity-50 cursor-pointer"
-          >
-            釋放逾 48h 未回報
-          </button>
-          <button
-            type="button"
-            onClick={() => void loadOrders()}
-            className="border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-[var(--ink-main)] hover:border-[var(--ink-main)] cursor-pointer"
-          >
-            重新整理
-          </button>
         </div>
       </div>
 
@@ -630,7 +792,7 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
                     </select>
                     <button
                       type="button"
-                      onClick={() => setPrintOrder(order)}
+                      onClick={() => setPrintOrders([order])}
                       className="border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs text-[var(--ink-main)] hover:border-[var(--ink-main)] cursor-pointer"
                     >
                       印 A5 貨單
@@ -796,13 +958,13 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
         )}
       </div>
 
-      {/* A5 個人工作室出貨單列印視窗 */}
-      {printOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 print:static print:bg-white print:p-0">
-          <div className="w-full max-w-[148mm] border border-[var(--line-soft)] bg-white p-6 text-[var(--ink-main)] shadow-xl print:max-w-none print:border-0 print:p-0 print:shadow-none space-y-5">
-            <div className="no-print flex items-center justify-between border-b border-[var(--line-soft)] pb-3">
-              <span className="text-xs tracking-[0.12em] text-[var(--ink-muted)]">
-                A5 工作室出貨單預覽
+      {/* A5 個人工作室出貨單列印視窗（支援單筆與全選批次連續分頁列印） */}
+      {printOrders.length > 0 && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 print:static print:block print:bg-white print:p-0">
+          <div className="max-h-[92vh] w-full max-w-[148mm] overflow-y-auto border border-[var(--line-soft)] bg-white p-6 text-[var(--ink-main)] shadow-xl print:max-h-none print:max-w-none print:overflow-visible print:border-0 print:p-0 print:shadow-none space-y-6">
+            <div className="no-print sticky top-0 z-10 flex items-center justify-between border-b border-[var(--line-soft)] bg-white pb-3">
+              <span className="text-xs tracking-[0.1em] text-[var(--ink-muted)]">
+                A5 工作室出貨單預覽（共 {printOrders.length} 張，列印時自動一單一頁）
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -810,12 +972,12 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
                   onClick={() => window.print()}
                   className="rounded-full bg-[var(--ink-main)] px-4 py-1.5 text-xs text-white cursor-pointer"
                 >
-                  列印 A5 貨單
+                  列印全部（{printOrders.length} 張）
                 </button>
                 <button
                   type="button"
                   aria-label="關閉預覽"
-                  onClick={() => setPrintOrder(null)}
+                  onClick={() => setPrintOrders([])}
                   className="p-1 text-[var(--ink-muted)] hover:text-[var(--ink-main)] cursor-pointer"
                 >
                   <IconClose className="h-4 w-4" />
@@ -823,111 +985,120 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
               </div>
             </div>
 
-            {/* 實際列印區域 */}
-            <div className="space-y-4 text-xs">
-              <div className="flex items-baseline justify-between border-b border-black pb-2.5">
-                <div>
-                  <div className="font-editorial text-lg tracking-[0.14em]">
-                    {BRAND.nameZh} {BRAND.nameEn}
-                  </div>
-                  <div className="text-[10px] tracking-[0.18em] text-neutral-500">
-                    HANDMADE STUDIO PACKING SLIP
-                  </div>
-                </div>
-                <div className="text-right">
-                  <div className="font-mono text-sm font-semibold">{printOrder.order_no}</div>
-                  <div className="text-[10px] text-neutral-500">
-                    {formatDateTime(printOrder.created_at)}
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 border-b border-neutral-300 pb-3">
-                <div className="space-y-1">
-                  <div className="text-[10px] text-neutral-500">收件人資訊</div>
-                  <div className="font-medium">{printOrder.customer_name}</div>
-                  <div>{printOrder.customer_phone}</div>
-                  {printOrder.customer_line_name && (
-                    <div>LINE：{printOrder.customer_line_name}</div>
-                  )}
-                </div>
-                <div className="space-y-1">
-                  <div className="text-[10px] text-neutral-500">配送與發票</div>
+            {/* 實際列印區域：每筆訂單一張 A5 獨立分頁 */}
+            {printOrders.map((slipOrder, slipIdx) => (
+              <div
+                key={slipOrder.id}
+                className={`space-y-4 text-xs ${
+                  slipIdx < printOrders.length - 1
+                    ? "border-b-2 border-dashed border-neutral-300 pb-8 print:border-0 print:pb-0 print:[break-after:page]"
+                    : ""
+                }`}
+              >
+                <div className="flex items-baseline justify-between border-b border-black pb-2.5">
                   <div>
-                    {SHIPPING_METHOD_LABELS[printOrder.shipping_method]}（
-                    {PAYMENT_METHOD_LABELS[printOrder.payment_method]}）
-                  </div>
-                  {printOrder.shipping_method === "post" && printOrder.shipping_address && (
-                    <div>
-                      {printOrder.shipping_postal_code} {printOrder.shipping_city}
-                      {printOrder.shipping_district}
-                      {printOrder.shipping_address}
+                    <div className="font-editorial text-lg tracking-[0.14em]">
+                      {BRAND.nameZh} {BRAND.nameEn}
                     </div>
-                  )}
-                  <div className="font-medium">
-                    發票：
-                    {printOrder.invoice_type === "three_part"
-                      ? `三聯手寫（統編 ${printOrder.invoice_tax_id}／${printOrder.invoice_title}）`
-                      : "二聯手寫發票"}
+                    <div className="text-[10px] tracking-[0.18em] text-neutral-500">
+                      HANDMADE STUDIO PACKING SLIP
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-mono text-sm font-semibold">{slipOrder.order_no}</div>
+                    <div className="text-[10px] text-neutral-500">
+                      {formatDateTime(slipOrder.created_at)}
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <table className="w-full border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-black text-left text-[11px]">
-                    <th className="py-1.5">品項與備註</th>
-                    <th className="py-1.5 text-center w-14">數量</th>
-                    <th className="py-1.5 text-right w-20">小計</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-neutral-200">
-                  {(printOrder.order_items ?? []).map((item) => (
-                    <tr key={item.id}>
-                      <td className="py-2 pr-2">
-                        <div>{item.product_title}</div>
-                        {item.custom_note && (
-                          <div className="text-[10px] text-neutral-600">
-                            備註：{item.custom_note}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-2 text-center">{item.quantity}</td>
-                      <td className="py-2 text-right">
-                        NT$ {(item.unit_price * item.quantity).toLocaleString("zh-TW")}
-                      </td>
+                <div className="grid grid-cols-2 gap-3 border-b border-neutral-300 pb-3">
+                  <div className="space-y-1">
+                    <div className="text-[10px] text-neutral-500">收件人資訊</div>
+                    <div className="font-medium">{slipOrder.customer_name}</div>
+                    <div>{slipOrder.customer_phone}</div>
+                    {slipOrder.customer_line_name && (
+                      <div>LINE：{slipOrder.customer_line_name}</div>
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <div className="text-[10px] text-neutral-500">配送與發票</div>
+                    <div>
+                      {SHIPPING_METHOD_LABELS[slipOrder.shipping_method]}（
+                      {PAYMENT_METHOD_LABELS[slipOrder.payment_method]}）
+                    </div>
+                    {slipOrder.shipping_method === "post" && slipOrder.shipping_address && (
+                      <div>
+                        {slipOrder.shipping_postal_code} {slipOrder.shipping_city}
+                        {slipOrder.shipping_district}
+                        {slipOrder.shipping_address}
+                      </div>
+                    )}
+                    <div className="font-medium">
+                      發票：
+                      {slipOrder.invoice_type === "three_part"
+                        ? `三聯手寫（統編 ${slipOrder.invoice_tax_id}／${slipOrder.invoice_title}）`
+                        : "二聯手寫發票"}
+                    </div>
+                  </div>
+                </div>
+
+                <table className="w-full border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-black text-left text-[11px]">
+                      <th className="py-1.5">品項與備註</th>
+                      <th className="py-1.5 text-center w-14">數量</th>
+                      <th className="py-1.5 text-right w-20">小計</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-200">
+                    {(slipOrder.order_items ?? []).map((item) => (
+                      <tr key={item.id}>
+                        <td className="py-2 pr-2">
+                          <div>{item.product_title}</div>
+                          {item.custom_note && (
+                            <div className="text-[10px] text-neutral-600">
+                              備註：{item.custom_note}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2 text-center">{item.quantity}</td>
+                        <td className="py-2 text-right">
+                          NT$ {(item.unit_price * item.quantity).toLocaleString("zh-TW")}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
 
-              <div className="flex justify-end border-t border-black pt-2.5">
-                <div className="w-44 space-y-1 text-right">
-                  <div className="flex justify-between text-[11px] text-neutral-600">
-                    <span>商品小計</span>
-                    <span>NT$ {printOrder.subtotal.toLocaleString("zh-TW")}</span>
-                  </div>
-                  <div className="flex justify-between text-[11px] text-neutral-600">
-                    <span>運費</span>
-                    <span>NT$ {printOrder.shipping_fee}</span>
-                  </div>
-                  <div className="flex justify-between font-editorial text-sm font-semibold pt-1 border-t border-neutral-300">
-                    <span>總金額</span>
-                    <span>NT$ {printOrder.total_amount.toLocaleString("zh-TW")}</span>
+                <div className="flex justify-end border-t border-black pt-2.5">
+                  <div className="w-44 space-y-1 text-right">
+                    <div className="flex justify-between text-[11px] text-neutral-600">
+                      <span>商品小計</span>
+                      <span>NT$ {slipOrder.subtotal.toLocaleString("zh-TW")}</span>
+                    </div>
+                    <div className="flex justify-between text-[11px] text-neutral-600">
+                      <span>運費</span>
+                      <span>NT$ {slipOrder.shipping_fee}</span>
+                    </div>
+                    <div className="flex justify-between font-editorial text-sm font-semibold pt-1 border-t border-neutral-300">
+                      <span>總金額</span>
+                      <span>NT$ {slipOrder.total_amount.toLocaleString("zh-TW")}</span>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              {printOrder.customer_note && (
-                <div className="border border-neutral-300 p-2.5 text-[11px]">
-                  顧客備註：{printOrder.customer_note}
+                {slipOrder.customer_note && (
+                  <div className="border border-neutral-300 p-2.5 text-[11px]">
+                    顧客備註：{slipOrder.customer_note}
+                  </div>
+                )}
+
+                <div className="pt-4 text-center text-[11px] text-neutral-600 border-t border-dashed border-neutral-300">
+                  謝謝您支持兜笑了 All Smiling，願您天天開心，天天兜笑著！｜官方 LINE@：{BRAND.lineAtId}
                 </div>
-              )}
-
-              <div className="pt-4 text-center text-[11px] text-neutral-600 border-t border-dashed border-neutral-300">
-                謝謝您支持兜笑了 All Smiling，願您天天開心，天天兜笑著！｜官方 LINE@：{BRAND.lineAtId}
               </div>
-            </div>
+            ))}
           </div>
         </div>
       )}
