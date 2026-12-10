@@ -8,6 +8,7 @@ import { CATEGORY_LABELS, STATUS_LABELS, type ProductRow } from "@/types/shop";
 import { IconArrowRight } from "@/components/Icons";
 import { CopyShareButton } from "@/components/CopyShareButton";
 import { AddToBagControl } from "@/components/AddToBagControl";
+import { SmilingLoader } from "@/components/SmilingLoader";
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -208,8 +209,8 @@ export default function ProductDetailPage({ params }: PageProps) {
     <div className="mx-auto max-w-5xl px-5 py-12 sm:px-8 sm:py-16">
       <Suspense
         fallback={
-          <div className="border border-[var(--line-soft)] bg-[var(--bg-surface)] px-6 py-16 text-center text-xs text-[var(--ink-muted)]">
-            載入商品資訊中...
+          <div className="border border-[var(--line-soft)] bg-[var(--bg-surface)] px-6">
+            <SmilingLoader label="正在翻開作品小卡" />
           </div>
         }
       >

@@ -15,6 +15,7 @@ import {
 import { uploadProductImage } from "@/lib/imageUpload";
 import { IconClose } from "@/components/Icons";
 import { OrdersManager } from "@/components/admin/OrdersManager";
+import { SmilingLoader } from "@/components/SmilingLoader";
 
 interface AdminDashboardProps {
   supabase: SupabaseClient;
@@ -528,8 +529,8 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
           </div>
 
           {loading ? (
-            <div className="border border-[var(--line-soft)] bg-[var(--bg-surface)] py-12 text-center text-xs text-[var(--ink-muted)]">
-              載入商品中...
+            <div className="border border-[var(--line-soft)] bg-[var(--bg-surface)]">
+              <SmilingLoader label="正在整理商品清單" compact />
             </div>
           ) : visibleProducts.length === 0 ? (
             <div className="border border-dashed border-[var(--line-soft)] bg-[var(--bg-surface)] py-12 text-center text-xs text-[var(--ink-muted)]">

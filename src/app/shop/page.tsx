@@ -11,6 +11,7 @@ import {
 } from "@/types/shop";
 import { getSupabasePublicServerClient } from "@/lib/supabase/server";
 import { ShopQuickAddButton } from "@/components/ShopQuickAddButton";
+import { SmilingLoader } from "@/components/SmilingLoader";
 
 export const metadata: Metadata = {
   title: "所有商品",
@@ -256,8 +257,8 @@ export default function ShopPage({
 
       <Suspense
         fallback={
-          <div className="mt-12 border border-[var(--line-soft)] bg-[var(--bg-surface)] px-6 py-16 text-center text-xs text-[var(--ink-muted)]">
-            載入商品目錄中...
+          <div className="mt-10 border border-[var(--line-soft)] bg-[var(--bg-surface)] px-6">
+            <SmilingLoader label="正在擺放工作室作品" />
           </div>
         }
       >

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { IconHeart } from "@/components/Icons";
 import { ArchiveWishButton } from "@/components/ArchiveWishButton";
+import { SmilingLoader } from "@/components/SmilingLoader";
 import { getSupabasePublicServerClient } from "@/lib/supabase/server";
 import { CATEGORY_LABELS, type ProductRow } from "@/types/shop";
 
@@ -104,8 +105,8 @@ export default function ArchivePage() {
 
       <Suspense
         fallback={
-          <div className="mt-12 border border-[var(--line-soft)] bg-[var(--bg-surface)] px-6 py-16 text-center text-xs text-[var(--ink-muted)]">
-            載入作品集中...
+          <div className="mt-10 border border-[var(--line-soft)] bg-[var(--bg-surface)] px-6">
+            <SmilingLoader label="正在打開過往作品畫冊" />
           </div>
         }
       >

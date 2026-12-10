@@ -12,6 +12,7 @@ import {
 } from "@/types/shop";
 import { BRAND } from "@/lib/constants";
 import { IconClose } from "@/components/Icons";
+import { SmilingLoader } from "@/components/SmilingLoader";
 
 interface OrdersManagerProps {
   supabase: SupabaseClient;
@@ -566,8 +567,8 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
       {/* 訂單列表 */}
       <div className="no-print space-y-4">
         {loading ? (
-          <div className="border border-[var(--line-soft)] bg-[var(--bg-surface)] py-12 text-center text-xs text-[var(--ink-muted)]">
-            載入訂單中...
+          <div className="border border-[var(--line-soft)] bg-[var(--bg-surface)]">
+            <SmilingLoader label="正在整理訂單明細" compact />
           </div>
         ) : filteredOrders.length === 0 ? (
           <div className="border border-dashed border-[var(--line-soft)] bg-[var(--bg-surface)] py-12 text-center text-xs text-[var(--ink-muted)]">

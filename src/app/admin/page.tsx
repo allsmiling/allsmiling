@@ -5,6 +5,7 @@ import { BRAND } from "@/lib/constants";
 import { IconLock } from "@/components/Icons";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { AdminDashboard } from "@/components/admin/AdminDashboard";
+import { SmilingLoader } from "@/components/SmilingLoader";
 
 export default function AdminPage() {
   const supabase = getSupabaseBrowserClient();
@@ -105,8 +106,8 @@ export default function AdminPage() {
 
   if (checking) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] text-xs tracking-[0.14em] text-[var(--ink-muted)]">
-        驗證管理員權限中...
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)]">
+        <SmilingLoader label="正在開啟工作室後台" />
       </div>
     );
   }
