@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { BRAND } from "@/lib/constants";
 import { IconLock } from "@/components/Icons";
 
@@ -23,9 +23,19 @@ interface TrackedOrder {
 export default function TrackOrderPage() {
   const [orderNo, setOrderNo] = useState("");
   const [phone, setPhone] = useState("");
+  const [lastOrderNo, setLastOrderNo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<TrackedOrder | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("all_smiling_last_order_no");
+      if (saved) setLastOrderNo(saved);
+    } catch {
+      // ignore
+    }
+  }, []);
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -98,6 +108,15 @@ export default function TrackOrderPage() {
             placeholder="例如：AS261208-XXXX"
             className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm outline-none focus:border-[var(--accent-camel)]"
           />
+          {lastOrderNo && (
+            <button
+              type="button"
+              onClick={() => setOrderNo(lastOrderNo)}
+              className="text-xs text-[var(--accent-camel)] underline cursor-pointer"
+            >
+              帶入此手機最近一筆單號：{lastOrderNo}
+            </button>
+          )}
         </div>
 
         <div className="space-y-2">

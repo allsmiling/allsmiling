@@ -307,9 +307,12 @@ export async function POST(request: Request) {
     }))
   );
 
-  // 8. 推播新單通知給阿棠（LINE 優先、滿額自動改 Resend 寄信；不含手機與地址）
+  // 8. 推播新單通知給阿棠（LINE 優先、滿額自動改 Resend 寄信；僅帶姓名／LINE 名稱／手機末三碼，絕不帶完整手機與地址）
   await notifyAdminNewOrder({
     orderNo: orderRow.order_no,
+    customerName,
+    customerLineName: (body.customerLineName ?? "").trim().slice(0, 50),
+    phoneLast3: customerPhone.slice(-3),
     shippingLabel: SHIPPING_LABELS[shippingMethod],
     totalAmount,
     itemsSummary: orderItemsPayload.map((i) => `${i.product_title} × ${i.quantity}`),

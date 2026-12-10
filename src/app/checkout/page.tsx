@@ -182,6 +182,11 @@ export default function CheckoutPage() {
         shippingMethod,
         summaryText,
       });
+      try {
+        localStorage.setItem("all_smiling_last_order_no", data.orderNo);
+      } catch {
+        // ignore
+      }
       clearCart();
     } catch {
       setErrorMsg("網路連線異常，請再試一次。");
@@ -223,22 +228,22 @@ export default function CheckoutPage() {
           </div>
 
           <div className="flex flex-wrap gap-3">
+            <a
+              href={`https://line.me/R/oaMessage/${BRAND.lineAtId}/?${encodeURIComponent(orderResult.summaryText)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-2 rounded-full border border-[var(--ink-main)] bg-[var(--accent-butter)] px-6 py-2.5 text-xs tracking-[0.12em] text-[var(--ink-main)] hover:bg-[var(--ink-main)] hover:text-[var(--bg-canvas)]"
+            >
+              <span>一鍵帶入訂單傳給 LINE@（{BRAND.lineAtId}）</span>
+              <IconArrowRight className="h-3.5 w-3.5" />
+            </a>
             <button
               type="button"
               onClick={() => void copySummaryAndOpenLine()}
-              className="rounded-full border border-[var(--ink-main)] bg-[var(--accent-butter)] px-6 py-2.5 text-xs tracking-[0.14em] text-[var(--ink-main)] hover:bg-[var(--ink-main)] hover:text-[var(--bg-canvas)] cursor-pointer"
+              className="rounded-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-5 py-2.5 text-xs tracking-[0.12em] text-[var(--ink-main)] hover:border-[var(--ink-main)] cursor-pointer"
             >
-              {copiedSummary ? "已複製訂單文字！" : "一鍵複製訂單文字"}
+              {copiedSummary ? "已複製訂單文字！" : "手動複製訂單文字"}
             </button>
-            <a
-              href={BRAND.lineAtUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-2 rounded-full border border-[var(--ink-main)] bg-[var(--ink-main)] px-6 py-2.5 text-xs tracking-[0.14em] text-[var(--bg-canvas)] hover:opacity-90"
-            >
-              <span>開啟官方 LINE@（{BRAND.lineAtId}）</span>
-              <IconArrowRight className="h-3.5 w-3.5" />
-            </a>
             {orderResult.shippingMethod === "711_myship" && (
               <a
                 href={BRAND.myShipUrl}

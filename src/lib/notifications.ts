@@ -1,25 +1,40 @@
 interface NewOrderNotificationPayload {
   orderNo: string;
+  customerName: string;
+  customerLineName?: string;
+  phoneLast3: string;
   shippingLabel: string;
   totalAmount: number;
   itemsSummary: string[];
 }
 
 /**
- * 新訂單通知（嚴格資安：推播與信件內容絕不帶出顧客手機號碼或住家地址）
+ * 新訂單通知（嚴格資安：推播與信件內容絕不帶出完整手機號碼或住家地址，僅帶訂購人姓名、LINE 名稱與手機末三碼方便對單）
  * 1. 優先使用官方帳號 LINE Messaging API 推播給阿棠（免費 200 則／月）
  * 2. 若 LINE 額度用完（429）或發送失敗，自動無縫改用 Resend 寄信給阿棠（免費 3,000 封／月）
  */
 export async function notifyAdminNewOrder(
   payload: NewOrderNotificationPayload
 ): Promise<{ channel: "line" | "resend" | "skipped" }> {
+  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://allsmiling.vercel.app").replace(
+    /\/$/,
+    ""
+  );
+  const buyerMeta = [
+    payload.customerLineName ? `LINE：${payload.customerLineName}` : null,
+    payload.phoneLast3 ? `末三碼 ${payload.phoneLast3}` : null,
+  ]
+    .filter(Boolean)
+    .join("／");
+
   const textBody = [
     `【兜笑了官網新訂單】`,
     `單號：${payload.orderNo}`,
+    `訂購人：${payload.customerName}${buyerMeta ? `（${buyerMeta}）` : ""}`,
     `取貨方式：${payload.shippingLabel}`,
     `品項：\n${payload.itemsSummary.map((line) => `・${line}`).join("\n")}`,
     `總金額：NT$ ${payload.totalAmount.toLocaleString("zh-TW")}`,
-    `請至手機後台檢視完整訂單與顧客資訊。`,
+    `手機後台管理：${siteUrl}/admin`,
   ].join("\n");
 
   const lineToken = process.env.LINE_CHANNEL_ACCESS_TOKEN;
