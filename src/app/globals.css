@@ -1,17 +1,17 @@
 @import "tailwindcss";
 
-/* 兜笑了 All Smiling — 路線 C（繪本 × 日系藝廊融合派）色票與字體系統 */
+/* 兜笑了 All Smiling — 男女老少友善高對比 × 路線 C 暖紙感色票與加粗黑體系統 */
 :root {
   --bg-canvas: #FBFAF4;     /* 未漂白棉紙白 */
   --bg-band: #F3EFE3;       /* 暖燕麥米白 */
   --bg-surface: #FFFFFF;    /* 純淨畫紙卡面 */
-  --line-soft: #E5DEC9;     /* 溫潤霧灰建築細線 */
-  --ink-main: #2F251D;      /* 暖可可炭黑 */
-  --ink-muted: #7F7469;     /* 淺烘焙灰棕 */
-  --accent-camel: #B8966E;  /* 溫潤奶茶駝 */
+  --line-soft: #D5CCB5;     /* 清晰溫潤建築細線 */
+  --ink-main: #1F1812;      /* 高對比深烘焙炭黑（WCAG AAA > 14:1） */
+  --ink-muted: #4F453C;     /* 清晰次要深棕（WCAG AAA > 8:1，長輩手機也好讀） */
+  --accent-camel: #7E5C35;  /* 高對比暖焦糖駝（WCAG AA > 5.5:1） */
   --accent-butter: #F4DC7A; /* 奶油兜笑黃 */
   --accent-sun: #F8D847;    /* 陽光兜笑黃 */
-  --accent-cny: #B83B36;    /* 傳統硃砂暖紅（季節點綴） */
+  --accent-cny: #A82E29;    /* 高對比傳統硃砂暖紅 */
 }
 
 @theme inline {
@@ -25,22 +25,60 @@
   --color-butter: var(--accent-butter);
   --color-sun: var(--accent-sun);
   --color-cny: var(--accent-cny);
+
+  /* 全齡友善放大字級基準（手機與桌機皆不吃力） */
+  --text-xs: 0.875rem;      /* 14px（原 12px） */
+  --text-xs--line-height: 1.65;
+  --text-sm: 0.96875rem;    /* 15.5px（原 14px） */
+  --text-sm--line-height: 1.75;
+  --text-base: 1.0625rem;   /* 17px（原 16px） */
+  --text-base--line-height: 1.8;
+  --text-lg: 1.25rem;       /* 20px */
+  --text-xl: 1.4375rem;     /* 23px */
+  --text-2xl: 1.6875rem;    /* 27px */
 }
 
 html {
   scroll-behavior: smooth;
+  font-size: 16px;
 }
 
 body {
   background-color: var(--bg-canvas);
   color: var(--ink-main);
-  font-family: var(--font-sans-tc), "Hiragino Sans", "PingFang TC", -apple-system, BlinkMacSystemFont, sans-serif;
-  letter-spacing: 0.03em;
-  line-height: 1.8;
+  font-family: var(--font-sans-tc), "PingFang TC", "Microsoft JhengHei", "Hiragino Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-weight: 500;
+  letter-spacing: 0.025em;
+  line-height: 1.85;
 }
 
-.font-editorial {
-  font-family: var(--font-serif-tc), "Shippori Mincho", "Yu Mincho", "Hiragino Mincho ProN", Georgia, serif;
+/* 標題與重點字全面採用清晰加粗黑體，確保手機與桌機男女老少都一眼清楚 */
+.font-editorial,
+h1,
+h2,
+h3 {
+  font-family: var(--font-sans-tc), "PingFang TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-weight: 700;
+  color: var(--ink-main);
+}
+
+button,
+label,
+nav a {
+  font-weight: 600;
+}
+
+input,
+select,
+textarea {
+  color: var(--ink-main);
+  font-weight: 500;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #706458;
+  opacity: 1;
 }
 
 .writing-vertical {

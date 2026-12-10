@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { Noto_Sans_TC, Noto_Serif_TC } from "next/font/google";
+import { Noto_Sans_TC } from "next/font/google";
 import "./globals.css";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
@@ -12,13 +12,6 @@ const notoSansTC = Noto_Sans_TC({
   variable: "--font-sans-tc",
   subsets: ["latin"],
   weight: ["400", "500", "700"],
-  display: "swap",
-});
-
-const notoSerifTC = Noto_Serif_TC({
-  variable: "--font-serif-tc",
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
   display: "swap",
 });
 
@@ -38,7 +31,7 @@ export default function RootLayout({
   return (
     <html
       lang="zh-Hant"
-      className={`${notoSansTC.variable} ${notoSerifTC.variable} h-full antialiased`}
+      className={`${notoSansTC.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-[var(--bg-canvas)] text-[var(--ink-main)] selection:bg-[var(--accent-butter)] selection:text-[var(--ink-main)]">
         <CartProvider>
