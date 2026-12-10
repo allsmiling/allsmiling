@@ -10,6 +10,7 @@ import {
   type StoreSettingsRow,
 } from "@/types/shop";
 import { getSupabasePublicServerClient } from "@/lib/supabase/server";
+import { ShopQuickAddButton } from "@/components/ShopQuickAddButton";
 
 export const metadata: Metadata = {
   title: "所有商品",
@@ -179,50 +180,53 @@ async function ShopCatalog({
             const cover = item.images[0] ?? null;
             const isSoldOut = item.status === "sold_out" || item.stock === 0;
             return (
-              <Link
-                key={item.id}
-                href={`/product/${item.slug}`}
-                className="group block space-y-3"
-              >
-                <div className="relative aspect-square w-full overflow-hidden border border-[var(--line-soft)] bg-[var(--bg-band)]/50">
-                  {cover ? (
-                    <Image
-                      src={cover}
-                      alt={item.title}
-                      fill
-                      sizes="(max-width: 640px) 50vw, (max-width: 1024px) 50vw, 33vw"
-                      className={`object-cover gallery-zoom ${isSoldOut ? "opacity-65" : ""}`}
-                    />
-                  ) : (
-                    <div className="flex h-full items-center justify-center px-4 text-center text-[11px] text-[var(--ink-muted)]">
-                      尚無實拍圖
-                    </div>
-                  )}
-
-                  <div className="absolute left-2.5 top-2.5 border border-[var(--line-soft)] bg-[var(--bg-canvas)]/92 px-2 py-0.5 text-[10px] tracking-[0.12em] text-[var(--ink-main)]">
-                    {isSoldOut ? "售罄" : STATUS_LABELS[item.status]}
-                  </div>
-                </div>
-
-                <div className="space-y-1 px-0.5">
-                  <div className="text-[10px] tracking-[0.16em] text-[var(--ink-muted)]">
-                    {CATEGORY_LABELS[item.category]}
-                  </div>
-                  <h3 className="font-editorial text-sm leading-snug tracking-[0.06em] text-[var(--ink-main)] group-hover:text-[var(--accent-camel)] transition-colors">
-                    {item.title}
-                  </h3>
-                  <div className="flex items-baseline justify-between pt-0.5">
-                    <span className="text-xs tracking-[0.08em] text-[var(--ink-main)]">
-                      NT$ {item.price.toLocaleString("zh-TW")}
-                    </span>
-                    {!isSoldOut && (
-                      <span className="text-[10px] text-[var(--ink-muted)]">
-                        庫存 {item.stock}
-                      </span>
+              <div key={item.id} className="group flex flex-col">
+                <Link href={`/product/${item.slug}`} className="block space-y-3">
+                  <div className="relative aspect-square w-full overflow-hidden border border-[var(--line-soft)] bg-[var(--bg-band)]/50">
+                    {cover ? (
+                      <Image
+                        src={cover}
+                        alt={item.title}
+                        fill
+                        sizes="(max-width: 640px) 50vw, (max-width: 1024px) 50vw, 33vw"
+                        className={`object-cover gallery-zoom ${isSoldOut ? "opacity-65" : ""}`}
+                      />
+                    ) : (
+                      <div className="flex h-full items-center justify-center px-4 text-center text-[11px] text-[var(--ink-muted)]">
+                        尚無實拍圖
+                      </div>
                     )}
+
+                    <div className="absolute left-2.5 top-2.5 border border-[var(--line-soft)] bg-[var(--bg-canvas)]/92 px-2 py-0.5 text-[10px] tracking-[0.12em] text-[var(--ink-main)]">
+                      {isSoldOut ? "售罄" : STATUS_LABELS[item.status]}
+                    </div>
                   </div>
-                </div>
-              </Link>
+
+                  <div className="space-y-1 px-0.5">
+                    <div className="text-[10px] tracking-[0.16em] text-[var(--ink-muted)]">
+                      {CATEGORY_LABELS[item.category]}
+                    </div>
+                    <h3 className="font-editorial text-sm leading-snug tracking-[0.06em] text-[var(--ink-main)] group-hover:text-[var(--accent-camel)] transition-colors">
+                      {item.title}
+                    </h3>
+                    <div className="flex items-baseline justify-between pt-0.5">
+                      <span className="text-xs tracking-[0.08em] text-[var(--ink-main)]">
+                        NT$ {item.price.toLocaleString("zh-TW")}
+                      </span>
+                      {!isSoldOut && (
+                        <span className="text-[10px] text-[var(--ink-muted)]">
+                          庫存 {item.stock}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </Link>
+
+                <ShopQuickAddButton
+                  product={item}
+                  storePaused={Boolean(storeSettings?.is_paused)}
+                />
+              </div>
             );
           })}
         </section>

@@ -60,3 +60,83 @@ export const STATUS_LABELS: Record<ProductStatus, string> = {
   archive: "作品集",
   hidden: "已下架",
 };
+
+export type OrderStatus =
+  | "pending_confirm"
+  | "confirmed"
+  | "in_production"
+  | "shipped"
+  | "completed"
+  | "cancelled"
+  | "expired";
+
+export type ShippingMethod = "711_myship" | "fami_good" | "post";
+export type PaymentMethod = "myship_cod" | "fami_cod" | "line_pay" | "jkopay" | "atm";
+
+export interface OrderItemRow {
+  id: string;
+  order_id: string;
+  product_id: string | null;
+  product_title: string;
+  product_status_snapshot: "in_stock" | "preorder";
+  unit_price: number;
+  quantity: number;
+  custom_note: string;
+  created_at: string;
+}
+
+export interface OrderRow {
+  id: string;
+  order_no: string;
+  status: OrderStatus;
+  customer_name: string;
+  customer_phone: string;
+  customer_line_name: string;
+  customer_email: string;
+  shipping_method: ShippingMethod;
+  shipping_postal_code: string | null;
+  shipping_city: string | null;
+  shipping_district: string | null;
+  shipping_address: string | null;
+  payment_method: PaymentMethod;
+  invoice_type: "two_part" | "three_part";
+  invoice_tax_id: string | null;
+  invoice_title: string | null;
+  subtotal: number;
+  shipping_fee: number;
+  total_amount: number;
+  customer_note: string;
+  admin_note: string;
+  tracking_number: string;
+  merged_into_order_id: string | null;
+  split_from_order_id: string | null;
+  expires_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  order_items?: OrderItemRow[];
+}
+
+export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
+  pending_confirm: "待 LINE@ 確認",
+  confirmed: "已對單待製作",
+  in_production: "製作／繪製中",
+  shipped: "已出貨",
+  completed: "已完成",
+  cancelled: "已取消",
+  expired: "逾期釋放",
+};
+
+export const SHIPPING_METHOD_LABELS: Record<ShippingMethod, string> = {
+  "711_myship": "7-11 賣貨便",
+  fami_good: "全家好賣+",
+  post: "郵寄包裹",
+};
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  myship_cod: "賣貨便取貨付款",
+  fami_cod: "好賣+取貨付款",
+  line_pay: "LINE Pay",
+  jkopay: "街口支付",
+  atm: "ATM 轉帳",
+};

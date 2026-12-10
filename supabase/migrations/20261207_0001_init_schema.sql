@@ -428,7 +428,9 @@ CREATE POLICY "Admins can delete product images"
 -- ------------------------------------------------------------------------------
 -- 8. 明確授予角色基礎表權限（仍全程受上述 RLS + is_admin() 白名單嚴格把關）
 -- ------------------------------------------------------------------------------
-GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO service_role;
 
 -- 商店設定：公開只讀、認證管理員可改（由 RLS is_admin() 把關）
 GRANT SELECT ON TABLE public.store_settings TO anon, authenticated;

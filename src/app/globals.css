@@ -55,3 +55,21 @@ body {
 .group:hover .gallery-zoom {
   transform: scale(1.03);
 }
+
+/* A5 工作室出貨單列印樣式 */
+@media print {
+  @page {
+    size: A5 portrait;
+    margin: 10mm;
+  }
+  body {
+    background: #FFFFFF !important;
+    color: #000000 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+}

@@ -14,6 +14,7 @@ import {
 } from "@/types/shop";
 import { uploadProductImage } from "@/lib/imageUpload";
 import { IconClose } from "@/components/Icons";
+import { OrdersManager } from "@/components/admin/OrdersManager";
 
 interface AdminDashboardProps {
   supabase: SupabaseClient;
@@ -67,6 +68,7 @@ function generateSlug(title: string): string {
 }
 
 export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboardProps) {
+  const [activeTab, setActiveTab] = useState<"orders" | "products">("orders");
   const [products, setProducts] = useState<ProductRow[]>([]);
   const [settings, setSettings] = useState<StoreSettingsRow | null>(null);
   const [loading, setLoading] = useState(true);
@@ -79,6 +81,10 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
   const [form, setForm] = useState<ProductFormState>(EMPTY_FORM);
   const [formError, setFormError] = useState<string | null>(null);
   const [pauseMessageDraft, setPauseMessageDraft] = useState("");
+
+  const [pwOpen, setPwOpen] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [pwSaving, setPwSaving] = useState(false);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -346,36 +352,61 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
     }
   }
 
+  async function handleChangePassword(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (newPassword.length < 6) {
+      showToast("新密碼至少需要 6 碼");
+      return;
+    }
+    setPwSaving(true);
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    setPwSaving(false);
+    if (error) {
+      showToast(`修改密碼失敗：${error.message}`);
+      return;
+    }
+    setNewPassword("");
+    setPwOpen(false);
+    showToast("密碼已更新，下次登入請使用新密碼");
+  }
+
   const visibleProducts =
     filterStatus === "all"
       ? products
       : products.filter((p) => p.status === filterStatus);
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] pb-24">
+    <div className="min-h-screen bg-[var(--bg-canvas)] pb-24 print:bg-white print:pb-0">
       {/* 置頂手機單手操作 Header */}
-      <header className="sticky top-0 z-30 border-b border-[var(--line-soft)] bg-[var(--bg-canvas)]/95 backdrop-blur-md">
+      <header className="no-print sticky top-0 z-30 border-b border-[var(--line-soft)] bg-[var(--bg-canvas)]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-3 sm:px-6">
           <div>
             <div className="text-[10px] tracking-[0.2em] text-[var(--accent-camel)] uppercase">
               All Smiling · Mobile Admin
             </div>
             <div className="font-editorial text-sm tracking-[0.1em] text-[var(--ink-main)]">
-              工作室商品後台
+              工作室管理後台
             </div>
           </div>
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex items-center gap-1.5 sm:gap-2 text-xs">
             <Link
               href="/shop"
               target="_blank"
-              className="border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-1.5 text-[var(--ink-main)] hover:border-[var(--ink-main)]"
+              className="border border-[var(--line-soft)] bg-[var(--bg-surface)] px-2.5 sm:px-3 py-1.5 text-[var(--ink-main)] hover:border-[var(--ink-main)]"
             >
               看前台
             </Link>
             <button
               type="button"
+              onClick={() => setPwOpen(true)}
+              className="border border-[var(--line-soft)] bg-[var(--bg-surface)] px-2.5 sm:px-3 py-1.5 text-[var(--ink-muted)] hover:border-[var(--ink-main)] hover:text-[var(--ink-main)] cursor-pointer"
+            >
+              改密碼
+            </button>
+            <button
+              type="button"
               onClick={() => void onSignOut()}
-              className="border border-[var(--line-soft)] px-3 py-1.5 text-[var(--ink-muted)] hover:border-[var(--ink-main)] hover:text-[var(--ink-main)] cursor-pointer"
+              className="border border-[var(--line-soft)] px-2.5 sm:px-3 py-1.5 text-[var(--ink-muted)] hover:border-[var(--ink-main)] hover:text-[var(--ink-main)] cursor-pointer"
             >
               登出
             </button>
@@ -385,14 +416,14 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
 
       {/* Toast */}
       {toast && (
-        <div className="fixed left-1/2 top-16 z-[60] w-[90vw] max-w-md -translate-x-1/2 bg-[var(--ink-main)] px-4 py-2.5 text-center text-xs tracking-[0.06em] text-[var(--bg-canvas)] shadow-md">
+        <div className="no-print fixed left-1/2 top-16 z-[60] w-[90vw] max-w-md -translate-x-1/2 bg-[var(--ink-main)] px-4 py-2.5 text-center text-xs tracking-[0.06em] text-[var(--bg-canvas)] shadow-md">
           {toast}
         </div>
       )}
 
-      <div className="mx-auto max-w-4xl space-y-6 px-4 pt-5 sm:px-6">
+      <div className="mx-auto max-w-4xl space-y-6 px-4 pt-5 sm:px-6 print:max-w-none print:p-0">
         {/* 登入身份 ＋ 暫停接單一鍵開關 */}
-        <section className="border border-[var(--line-soft)] bg-[var(--bg-surface)] p-4 sm:p-5 space-y-4">
+        <section className="no-print border border-[var(--line-soft)] bg-[var(--bg-surface)] p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="text-xs text-[var(--ink-muted)]">
               登入帳號：<span className="text-[var(--ink-main)]">{adminEmail}</span>
@@ -432,8 +463,37 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
           )}
         </section>
 
-        {/* 商品管理操作列 */}
-        <section className="space-y-4">
+        {/* 雙分頁切換：訂單管理 SOP / 商品與庫存管理 */}
+        <div className="no-print grid grid-cols-2 border border-[var(--line-soft)] bg-[var(--bg-surface)] p-1 text-xs">
+          <button
+            type="button"
+            onClick={() => setActiveTab("orders")}
+            className={`py-2.5 tracking-[0.12em] transition cursor-pointer ${
+              activeTab === "orders"
+                ? "bg-[var(--ink-main)] text-[var(--bg-canvas)]"
+                : "text-[var(--ink-muted)] hover:text-[var(--ink-main)]"
+            }`}
+          >
+            訂單管理（併單・拆單・印貨單）
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("products")}
+            className={`py-2.5 tracking-[0.12em] transition cursor-pointer ${
+              activeTab === "products"
+                ? "bg-[var(--ink-main)] text-[var(--bg-canvas)]"
+                : "text-[var(--ink-muted)] hover:text-[var(--ink-main)]"
+            }`}
+          >
+            商品與庫存（{products.length}）
+          </button>
+        </div>
+
+        {activeTab === "orders" ? (
+          <OrdersManager supabase={supabase} settings={settings} showToast={showToast} />
+        ) : (
+        /* 商品管理操作列 */
+        <section className="no-print space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-editorial text-lg tracking-[0.1em] text-[var(--ink-main)]">
               商品列表（{visibleProducts.length}）
@@ -591,7 +651,59 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
             </div>
           )}
         </section>
+        )}
       </div>
+
+      {/* 修改密碼小彈窗 */}
+      {pwOpen && (
+        <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <form
+            onSubmit={(e) => void handleChangePassword(e)}
+            className="w-full max-w-sm border border-[var(--line-soft)] bg-[var(--bg-canvas)] p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-[var(--line-soft)] pb-2.5">
+              <h3 className="font-editorial text-sm tracking-[0.12em] text-[var(--ink-main)]">
+                修改管理員登入密碼
+              </h3>
+              <button
+                type="button"
+                aria-label="關閉視窗"
+                onClick={() => setPwOpen(false)}
+                className="p-1 text-[var(--ink-muted)] hover:text-[var(--ink-main)] cursor-pointer"
+              >
+                <IconClose className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-xs text-[var(--ink-main)]">新密碼（至少 6 碼）</label>
+              <input
+                type="password"
+                minLength={6}
+                required
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--accent-camel)]"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setPwOpen(false)}
+                className="border border-[var(--line-soft)] px-4 py-1.5 text-[var(--ink-muted)] cursor-pointer"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                disabled={pwSaving}
+                className="rounded-full bg-[var(--ink-main)] px-5 py-1.5 text-[var(--bg-canvas)] disabled:opacity-50 cursor-pointer"
+              >
+                {pwSaving ? "更新中..." : "確認修改"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* 新增／編輯商品彈窗（手機全幅好操作） */}
       {editorOpen && (

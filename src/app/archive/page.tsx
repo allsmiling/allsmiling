@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
 import { IconHeart } from "@/components/Icons";
+import { ArchiveWishButton } from "@/components/ArchiveWishButton";
 import { getSupabasePublicServerClient } from "@/lib/supabase/server";
 import { CATEGORY_LABELS, type ProductRow } from "@/types/shop";
 
@@ -53,34 +54,34 @@ async function ArchiveGallery() {
   return (
     <section className="mt-10 grid grid-cols-2 gap-x-4 gap-y-8 sm:gap-x-6 sm:gap-y-12 lg:grid-cols-4">
       {items.map((item) => (
-        <Link key={item.id} href={`/product/${item.slug}`} className="group block space-y-2.5">
-          <div className="relative aspect-square w-full overflow-hidden border border-[var(--line-soft)] bg-[var(--bg-band)]/50">
-            {item.images[0] ? (
-              <Image
-                src={item.images[0]}
-                alt={item.title}
-                fill
-                sizes="(max-width: 640px) 50vw, 25vw"
-                className="object-cover gallery-zoom"
-              />
-            ) : (
-              <div className="flex h-full items-center justify-center text-[11px] text-[var(--ink-muted)]">
-                作品集
+        <div key={item.id} className="group flex flex-col">
+          <Link href={`/product/${item.slug}`} className="block space-y-2.5">
+            <div className="relative aspect-square w-full overflow-hidden border border-[var(--line-soft)] bg-[var(--bg-band)]/50">
+              {item.images[0] ? (
+                <Image
+                  src={item.images[0]}
+                  alt={item.title}
+                  fill
+                  sizes="(max-width: 640px) 50vw, 25vw"
+                  className="object-cover gallery-zoom"
+                />
+              ) : (
+                <div className="flex h-full items-center justify-center text-[11px] text-[var(--ink-muted)]">
+                  作品集
+                </div>
+              )}
+            </div>
+            <div className="space-y-0.5">
+              <div className="text-[10px] tracking-[0.16em] text-[var(--ink-muted)]">
+                {CATEGORY_LABELS[item.category]}
               </div>
-            )}
-          </div>
-          <div className="space-y-0.5">
-            <div className="text-[10px] tracking-[0.16em] text-[var(--ink-muted)]">
-              {CATEGORY_LABELS[item.category]}
+              <h3 className="font-editorial text-sm tracking-[0.06em] text-[var(--ink-main)]">
+                {item.title}
+              </h3>
             </div>
-            <h3 className="font-editorial text-sm tracking-[0.06em] text-[var(--ink-main)]">
-              {item.title}
-            </h3>
-            <div className="text-[11px] text-[var(--ink-muted)]">
-              許願再開團：{item.wish_count} 票
-            </div>
-          </div>
-        </Link>
+          </Link>
+          <ArchiveWishButton productId={item.id} initialCount={item.wish_count} />
+        </div>
       ))}
     </section>
   );

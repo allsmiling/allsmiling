@@ -1,7 +1,65 @@
 import Image from "next/image";
 import Link from "next/link";
+import { Suspense } from "react";
 import { BRAND } from "@/lib/constants";
 import { IconArrowRight, IconBag, IconChat, IconPackage } from "@/components/Icons";
+import { getSupabasePublicServerClient } from "@/lib/supabase/server";
+import { CATEGORY_LABELS, STATUS_LABELS, type ProductRow } from "@/types/shop";
+
+async function FeaturedProductsRow() {
+  const supabase = getSupabasePublicServerClient();
+  if (!supabase) return null;
+
+  const { data } = await supabase
+    .from("products")
+    .select("*")
+    .eq("is_featured", true)
+    .in("status", ["in_stock", "preorder"])
+    .order("sort_order", { ascending: true })
+    .order("created_at", { ascending: false })
+    .limit(4);
+
+  const items = (data ?? []) as ProductRow[];
+  if (items.length === 0) return null;
+
+  return (
+    <div className="mb-12 grid grid-cols-2 gap-4 sm:gap-6 lg:grid-cols-4">
+      {items.map((item) => (
+        <Link key={item.id} href={`/product/${item.slug}`} className="group block space-y-2.5">
+          <div className="relative aspect-square w-full overflow-hidden border border-[var(--line-soft)] bg-[var(--bg-band)]/50">
+            {item.images[0] ? (
+              <Image
+                src={item.images[0]}
+                alt={item.title}
+                fill
+                sizes="(max-width: 640px) 50vw, 25vw"
+                className="object-cover gallery-zoom"
+              />
+            ) : (
+              <div className="flex h-full items-center justify-center text-[11px] text-[var(--ink-muted)]">
+                主打作品
+              </div>
+            )}
+            <span className="absolute left-2 top-2 border border-[var(--line-soft)] bg-[var(--bg-canvas)]/92 px-2 py-0.5 text-[10px] tracking-[0.1em] text-[var(--ink-main)]">
+              {STATUS_LABELS[item.status]}
+            </span>
+          </div>
+          <div className="space-y-0.5">
+            <div className="text-[10px] tracking-[0.14em] text-[var(--ink-muted)]">
+              {CATEGORY_LABELS[item.category]}
+            </div>
+            <h3 className="font-editorial text-sm tracking-[0.06em] text-[var(--ink-main)] group-hover:text-[var(--accent-camel)] transition-colors">
+              {item.title}
+            </h3>
+            <div className="text-xs text-[var(--ink-main)]">
+              NT$ {item.price.toLocaleString("zh-TW")}
+            </div>
+          </div>
+        </Link>
+      ))}
+    </div>
+  );
+}
 
 const ORDER_STEPS = [
   {
@@ -168,6 +226,10 @@ export default function HomePage() {
             <IconArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
+
+        <Suspense fallback={null}>
+          <FeaturedProductsRow />
+        </Suspense>
 
         <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
           {[
