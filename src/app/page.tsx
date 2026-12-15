@@ -237,14 +237,14 @@ export default function HomePage() {
               code: "CNY 2027",
               title: "2027 手繪・印製春聯",
               desc: "1:1 斗方春聯與過年紅包袋，現貨與限量客製同步開放。",
-              href: "/shop?category=cny",
+              href: "/shop?category=%E6%98%A5%E8%81%AF%E3%83%BB%E7%B4%85%E5%8C%85",
               accent: "var(--accent-cny)",
             },
             {
               code: "HANDMADE",
               title: "手作布藝日常",
               desc: "平安符袋、圍兜、手帕夾與小袋，一針一線帶著生活溫度。",
-              href: "/shop?category=fabric",
+              href: "/shop?category=%E5%9C%8D%E5%85%9C%E3%83%BB%E6%89%8B%E5%B8%95",
               accent: "var(--accent-camel)",
             },
             {

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/admin";
-import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
+import { checkRateLimitDistributed, getClientIp } from "@/lib/rateLimit";
 
 const ORDER_STATUS_LABELS: Record<string, string> = {
   pending_confirm: "待 LINE@ 回報確認（保留庫存 48 小時）",
@@ -25,10 +25,27 @@ function maskName(name: string): string {
   return `${trimmed[0]}${"＊".repeat(trimmed.length - 2)}${trimmed[trimmed.length - 1]}`;
 }
 
+function normalizeTaiwanPhone(raw: string): string {
+  const half = raw.normalize("NFKC").replace(/\D/g, "");
+  if (half.startsWith("8869") && half.length === 12) {
+    return `0${half.slice(3)}`;
+  }
+  return half;
+}
+
 export async function POST(request: Request) {
-  // 速率限制防暴力猜單號（同 IP 每 5 分鐘最多 10 次）
+  const supabase = getSupabaseServiceClient();
+  if (!supabase) {
+    return NextResponse.json(
+      { ok: false, error: "查單服務尚未完成環境變數設定。" },
+      { status: 503 }
+    );
+  }
+
+  // 分散式速率限制防暴力猜單號（同 IP 每 5 分鐘最多 10 次）
   const ip = getClientIp(request);
-  if (!checkRateLimit(`track:${ip}`, 10, 5 * 60 * 1000)) {
+  const allowed = await checkRateLimitDistributed(supabase, `track:${ip}`, 10, 300);
+  if (!allowed) {
     return NextResponse.json(
       { ok: false, error: "查詢次數過多，請稍候幾分鐘再試。" },
       { status: 429 }
@@ -42,21 +59,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "無效的請求格式。" }, { status: 400 });
   }
 
-  const orderNo = (body.orderNo ?? "").trim().toUpperCase();
-  const phone = (body.phone ?? "").replace(/\D/g, "");
+  const orderNo = (body.orderNo ?? "").normalize("NFKC").replace(/\s+/g, "").toUpperCase();
+  const phone = normalizeTaiwanPhone(body.phone ?? "");
 
   if (!orderNo || phone.length < 9) {
     return NextResponse.json(
       { ok: false, error: "請同時輸入「訂單編號」與「下單手機號碼」進行雙重核對。" },
       { status: 400 }
-    );
-  }
-
-  const supabase = getSupabaseServiceClient();
-  if (!supabase) {
-    return NextResponse.json(
-      { ok: false, error: "查單服務尚未完成環境變數設定。" },
-      { status: 503 }
     );
   }
 

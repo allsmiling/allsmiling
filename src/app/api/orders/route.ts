@@ -1,8 +1,8 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/admin";
-import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
+import { checkRateLimitDistributed, getClientIp } from "@/lib/rateLimit";
 import { notifyAdminNewOrder } from "@/lib/notifications";
-import type { ProductRow, StoreSettingsRow } from "@/types/shop";
 
 interface IncomingOrderItem {
   productId: string;
@@ -29,25 +29,101 @@ interface IncomingOrderBody {
   items?: IncomingOrderItem[];
 }
 
+interface AtomicOrderResult {
+  orderId: string;
+  orderNo: string;
+  subtotal: number;
+  shippingFee: number;
+  totalAmount: number;
+  items: Array<{
+    title: string;
+    unitPrice: number;
+    quantity: number;
+    customNote: string;
+  }>;
+}
+
 const SHIPPING_LABELS: Record<"711_myship" | "fami_good" | "post", string> = {
   "711_myship": "7-11 賣貨便",
   fami_good: "全家好賣+",
   post: "郵寄包裹",
 };
 
-function generateOrderNo(): string {
+const VALID_PAYMENTS_BY_SHIPPING: Record<
+  "711_myship" | "fami_good" | "post",
+  ReadonlyArray<string>
+> = {
+  "711_myship": ["myship_cod"],
+  fami_good: ["fami_cod"],
+  post: ["line_pay", "jkopay", "atm"],
+};
+
+function normalizeTaiwanPhone(raw: string): string {
+  const half = raw.normalize("NFKC").replace(/\D/g, "");
+  if (half.startsWith("8869") && half.length === 12) {
+    return `0${half.slice(3)}`;
+  }
+  return half;
+}
+
+function generateSecureOrderNo(): string {
   const now = new Date();
   const yy = String(now.getFullYear()).slice(-2);
   const mm = String(now.getMonth() + 1).padStart(2, "0");
   const dd = String(now.getDate()).padStart(2, "0");
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = crypto.randomBytes(5);
+  let rand = "";
+  for (let i = 0; i < 5; i++) {
+    rand += alphabet[bytes[i] % alphabet.length];
+  }
   return `AS${yy}${mm}${dd}-${rand}`;
 }
 
+function mapRpcError(message: string): { status: number; error: string } {
+  if (message.startsWith("STORE_PAUSED:")) {
+    return { status: 400, error: message.slice("STORE_PAUSED:".length) || "工作室目前暫停接單中。" };
+  }
+  if (message.startsWith("INSUFFICIENT_STOCK:")) {
+    const [, title, stock] = message.split(":");
+    return {
+      status: 409,
+      error: `「${title ?? "商品"}」目前僅剩 ${stock ?? 0} 件，請調整數量後再送出。`,
+    };
+  }
+  if (message === "PRODUCT_UNAVAILABLE") {
+    return { status: 400, error: "提籃中有商品已下架或售罄，請重新確認。" };
+  }
+  if (message.startsWith("MAX_ITEM_QTY:")) {
+    const cap = message.slice("MAX_ITEM_QTY:".length);
+    return { status: 400, error: `單項商品單筆最多限購 ${cap} 件。` };
+  }
+  if (message.startsWith("MAX_TOTAL_QTY:")) {
+    const cap = message.slice("MAX_TOTAL_QTY:".length);
+    return { status: 400, error: `單筆訂單總件數上限為 ${cap} 件。` };
+  }
+  if (message === "EMPTY_ITEMS") {
+    return { status: 400, error: "購物提籃是空的。" };
+  }
+  return { status: 500, error: "建立訂單失敗，請稍後再試。" };
+}
+
 export async function POST(request: Request) {
-  // 1. 頻率限制防假單（同 IP 每 10 分鐘最多 5 筆）
+  const supabase = getSupabaseServiceClient();
+  if (!supabase) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "伺服器尚未設定 SUPABASE_SERVICE_ROLE_KEY，請先補齊後重啟。",
+      },
+      { status: 503 }
+    );
+  }
+
+  // 1. 分散式頻率限制防假單（同 IP 每 10 分鐘最多 5 筆）
   const ip = getClientIp(request);
-  if (!checkRateLimit(`order:${ip}`, 5, 10 * 60 * 1000)) {
+  const allowed = await checkRateLimitDistributed(supabase, `order:${ip}`, 5, 600);
+  if (!allowed) {
     return NextResponse.json(
       { ok: false, error: "送出過於頻繁，請稍候幾分鐘再試。" },
       { status: 429 }
@@ -66,23 +142,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "驗證失敗，請重新整理後再試。" }, { status: 400 });
   }
 
-  const supabase = getSupabaseServiceClient();
-  if (!supabase) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: "伺服器尚未設定 SUPABASE_SERVICE_ROLE_KEY，請先於 .env.local 補齊後重啟。",
-      },
-      { status: 503 }
-    );
-  }
-
-  // 3. 基本欄位驗證
+  // 3. 基本欄位與合法組合驗證
   const customerName = (body.customerName ?? "").trim();
-  const customerPhone = (body.customerPhone ?? "").replace(/\D/g, "");
+  const customerPhone = normalizeTaiwanPhone(body.customerPhone ?? "");
   const shippingMethod = body.shippingMethod;
   const paymentMethod = body.paymentMethod;
   const invoiceType = body.invoiceType ?? "two_part";
+  const invoiceTaxId = (body.invoiceTaxId ?? "").normalize("NFKC").replace(/\D/g, "");
+  const invoiceTitle = (body.invoiceTitle ?? "").trim().slice(0, 60);
   const incomingItems = Array.isArray(body.items) ? body.items : [];
 
   if (!customerName || customerName.length > 40) {
@@ -98,20 +165,19 @@ export async function POST(request: Request) {
   ) {
     return NextResponse.json({ ok: false, error: "請選擇有效的取貨方式。" }, { status: 400 });
   }
-  if (
-    paymentMethod !== "myship_cod" &&
-    paymentMethod !== "fami_cod" &&
-    paymentMethod !== "line_pay" &&
-    paymentMethod !== "jkopay" &&
-    paymentMethod !== "atm"
-  ) {
-    return NextResponse.json({ ok: false, error: "請選擇有效的付款方式。" }, { status: 400 });
+  if (!paymentMethod || !VALID_PAYMENTS_BY_SHIPPING[shippingMethod].includes(paymentMethod)) {
+    return NextResponse.json({ ok: false, error: "取貨與付款方式組合不正確。" }, { status: 400 });
   }
-  if (shippingMethod === "post" && !(body.shippingAddress ?? "").trim()) {
-    return NextResponse.json({ ok: false, error: "郵寄包裹請填寫完整收件地址。" }, { status: 400 });
+  if (shippingMethod === "post") {
+    const addr = (body.shippingAddress ?? "").trim();
+    const city = (body.shippingCity ?? "").trim();
+    const dist = (body.shippingDistrict ?? "").trim();
+    if (!city || !dist || !addr || addr.length > 120) {
+      return NextResponse.json({ ok: false, error: "郵寄包裹請填寫完整收件地址。" }, { status: 400 });
+    }
   }
   if (invoiceType === "three_part") {
-    if (!/^\d{8}$/.test((body.invoiceTaxId ?? "").trim()) || !(body.invoiceTitle ?? "").trim()) {
+    if (!/^\d{8}$/.test(invoiceTaxId) || !invoiceTitle) {
       return NextResponse.json(
         { ok: false, error: "三聯式手寫發票請填寫 8 碼統一編號與公司抬頭。" },
         { status: 400 }
@@ -122,205 +188,65 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "購物提籃是空的。" }, { status: 400 });
   }
 
-  // 4. 讀取商店全域設定（暫停接單、單筆上限、運費）
-  const { data: settingsData } = await supabase
-    .from("store_settings")
-    .select("*")
-    .eq("id", 1)
-    .maybeSingle();
+  const sanitizedItems = incomingItems.map((i) => ({
+    product_id: String(i.productId ?? "").trim(),
+    quantity: Math.floor(Number(i.quantity) || 0),
+    custom_note: String(i.customNote ?? "").trim().slice(0, 120),
+  }));
 
-  const settings = settingsData as StoreSettingsRow | null;
-  if (settings?.is_paused) {
-    return NextResponse.json(
-      { ok: false, error: settings.pause_message || "工作室目前暫停接單中。" },
-      { status: 400 }
-    );
+  if (sanitizedItems.some((i) => !i.product_id || i.quantity <= 0)) {
+    return NextResponse.json({ ok: false, error: "商品項目或數量格式不正確。" }, { status: 400 });
   }
 
-  const maxQtyPerItem = settings?.max_qty_per_item ?? 20;
-  const maxTotalQty = settings?.max_total_qty_per_order ?? 60;
-  const holdHours = settings?.hold_hours ?? 48;
-
-  const totalQty = incomingItems.reduce((sum, i) => sum + (Number(i.quantity) || 0), 0);
-  if (totalQty <= 0 || totalQty > maxTotalQty) {
-    return NextResponse.json(
-      { ok: false, error: `單筆訂單總件數須介於 1 至 ${maxTotalQty} 件之間。` },
-      { status: 400 }
-    );
-  }
-
-  // 5. 從資料庫讀取真實商品價格與庫存（絕不信任前端傳來的價格）
-  const productIds = Array.from(new Set(incomingItems.map((i) => i.productId)));
-  const { data: productRows, error: prodErr } = await supabase
-    .from("products")
-    .select("*")
-    .in("id", productIds);
-
-  if (prodErr || !productRows) {
-    return NextResponse.json({ ok: false, error: "無法驗證商品庫存，請稍後再試。" }, { status: 500 });
-  }
-
-  const productMap = new Map<string, ProductRow>();
-  for (const row of productRows as ProductRow[]) {
-    productMap.set(row.id, row);
-  }
-
-  // 依 productId 加總欲購買數量檢查上限與庫存
-  const qtyByProduct = new Map<string, number>();
-  for (const item of incomingItems) {
-    const qty = Math.floor(Number(item.quantity) || 0);
-    if (qty <= 0 || qty > maxQtyPerItem) {
-      return NextResponse.json(
-        { ok: false, error: `單項商品數量須介於 1 至 ${maxQtyPerItem} 件之間。` },
-        { status: 400 }
-      );
-    }
-    qtyByProduct.set(item.productId, (qtyByProduct.get(item.productId) ?? 0) + qty);
-  }
-
-  for (const [pid, needQty] of qtyByProduct.entries()) {
-    const p = productMap.get(pid);
-    if (!p || (p.status !== "in_stock" && p.status !== "preorder")) {
-      return NextResponse.json(
-        { ok: false, error: "提籃中有商品已下架或無法購買，請重新確認。" },
-        { status: 400 }
-      );
-    }
-    if (needQty > maxQtyPerItem) {
-      return NextResponse.json(
-        { ok: false, error: `「${p.title}」單筆最多限購 ${maxQtyPerItem} 件。` },
-        { status: 400 }
-      );
-    }
-    if (p.stock < needQty) {
-      return NextResponse.json(
-        { ok: false, error: `「${p.title}」目前僅剩 ${p.stock} 件，請調整數量。` },
-        { status: 409 }
-      );
-    }
-  }
-
-  // 6. 樂觀鎖扣減庫存（防超賣；若中途失敗則回補已扣減項目）
-  const deducted: Array<{ productId: string; qty: number; prevStatus: ProductRow["status"] }> = [];
-  for (const [pid, needQty] of qtyByProduct.entries()) {
-    const p = productMap.get(pid)!;
-    const nextStock = p.stock - needQty;
-    const nextStatus = nextStock === 0 ? "sold_out" : p.status;
-
-    const { data: updatedRow, error: updErr } = await supabase
-      .from("products")
-      .update({ stock: nextStock, status: nextStatus })
-      .eq("id", pid)
-      .gte("stock", needQty)
-      .select("id")
-      .maybeSingle();
-
-    if (updErr || !updatedRow) {
-      // 回補先前已扣減的庫存
-      for (const prev of deducted) {
-        const prevProd = productMap.get(prev.productId)!;
-        await supabase
-          .from("products")
-          .update({ stock: prevProd.stock, status: prev.prevStatus })
-          .eq("id", prev.productId);
-      }
-      return NextResponse.json(
-        { ok: false, error: `「${p.title}」庫存剛剛異動，請重新確認後再送出。` },
-        { status: 409 }
-      );
-    }
-    deducted.push({ productId: pid, qty: needQty, prevStatus: p.status });
-  }
-
-  // 7. 計算金額並寫入 orders 與 order_items
-  let subtotal = 0;
-  const orderItemsPayload = incomingItems.map((item) => {
-    const p = productMap.get(item.productId)!;
-    const qty = Math.floor(Number(item.quantity));
-    subtotal += p.price * qty;
-    return {
-      product_id: p.id,
-      product_title: p.title,
-      product_status_snapshot: p.status === "preorder" ? "preorder" : "in_stock",
-      unit_price: p.price,
-      quantity: qty,
-      custom_note: (item.customNote ?? "").trim().slice(0, 120),
-    };
+  // 4. 呼叫 PostgreSQL 單一原子交易 RPC（鎖列防超賣扣庫存＋寫入 orders ＋ order_items）
+  const orderNo = generateSecureOrderNo();
+  const { data: rpcData, error: rpcErr } = await supabase.rpc("create_order_atomic", {
+    p_order_no: orderNo,
+    p_customer_name: customerName,
+    p_customer_phone: customerPhone,
+    p_customer_line_name: (body.customerLineName ?? "").trim().slice(0, 50),
+    p_customer_email: (body.customerEmail ?? "").trim().slice(0, 100),
+    p_shipping_method: shippingMethod,
+    p_payment_method: paymentMethod,
+    p_shipping_postal_code:
+      shippingMethod === "post" ? (body.shippingPostalCode ?? "").trim().slice(0, 10) : null,
+    p_shipping_city:
+      shippingMethod === "post" ? (body.shippingCity ?? "").trim().slice(0, 20) : null,
+    p_shipping_district:
+      shippingMethod === "post" ? (body.shippingDistrict ?? "").trim().slice(0, 20) : null,
+    p_shipping_address:
+      shippingMethod === "post" ? (body.shippingAddress ?? "").trim().slice(0, 120) : null,
+    p_invoice_type: invoiceType,
+    p_invoice_tax_id: invoiceType === "three_part" ? invoiceTaxId : null,
+    p_invoice_title: invoiceType === "three_part" ? invoiceTitle : null,
+    p_customer_note: (body.customerNote ?? "").trim().slice(0, 200),
+    p_items: sanitizedItems,
   });
 
-  const freeThreshold = settings?.free_shipping_threshold ?? 1500;
-  const rawShipFee =
-    shippingMethod === "711_myship"
-      ? (settings?.shipping_fee_711 ?? 38)
-      : shippingMethod === "fami_good"
-        ? (settings?.shipping_fee_fami ?? 39)
-        : (settings?.shipping_fee_post ?? 80);
-  const shippingFee = subtotal >= freeThreshold ? 0 : rawShipFee;
-  const totalAmount = subtotal + shippingFee;
-
-  const orderNo = generateOrderNo();
-  const expiresAt = new Date(Date.now() + holdHours * 60 * 60 * 1000).toISOString();
-
-  const { data: orderRow, error: orderErr } = await supabase
-    .from("orders")
-    .insert({
-      order_no: orderNo,
-      status: "pending_confirm",
-      customer_name: customerName,
-      customer_phone: customerPhone,
-      customer_line_name: (body.customerLineName ?? "").trim().slice(0, 50),
-      customer_email: (body.customerEmail ?? "").trim().slice(0, 100),
-      shipping_method: shippingMethod,
-      shipping_postal_code: shippingMethod === "post" ? (body.shippingPostalCode ?? null) : null,
-      shipping_city: shippingMethod === "post" ? (body.shippingCity ?? null) : null,
-      shipping_district: shippingMethod === "post" ? (body.shippingDistrict ?? null) : null,
-      shipping_address: shippingMethod === "post" ? (body.shippingAddress ?? "").trim() : null,
-      payment_method: paymentMethod,
-      invoice_type: invoiceType,
-      invoice_tax_id: invoiceType === "three_part" ? (body.invoiceTaxId ?? "").trim() : null,
-      invoice_title: invoiceType === "three_part" ? (body.invoiceTitle ?? "").trim() : null,
-      subtotal,
-      shipping_fee: shippingFee,
-      total_amount: totalAmount,
-      customer_note: (body.customerNote ?? "").trim().slice(0, 200),
-      expires_at: expiresAt,
-    })
-    .select("id, order_no")
-    .single();
-
-  if (orderErr || !orderRow) {
-    // 訂單寫入失敗時回補庫存
-    for (const prev of deducted) {
-      const prevProd = productMap.get(prev.productId)!;
-      await supabase
-        .from("products")
-        .update({ stock: prevProd.stock, status: prev.prevStatus })
-        .eq("id", prev.productId);
-    }
-    return NextResponse.json({ ok: false, error: "建立訂單失敗，請稍後再試。" }, { status: 500 });
+  if (rpcErr || !rpcData) {
+    const mapped = mapRpcError(rpcErr?.message ?? "");
+    return NextResponse.json({ ok: false, error: mapped.error }, { status: mapped.status });
   }
 
-  await supabase.from("order_items").insert(
-    orderItemsPayload.map((item) => ({
-      ...item,
-      order_id: orderRow.id,
-    }))
-  );
+  const result = rpcData as AtomicOrderResult;
 
-  // 8. 推播新單通知給阿棠（LINE 優先、滿額自動改 Resend 寄信；僅帶姓名／LINE 名稱／手機末三碼，絕不帶完整手機與地址）
+  // 5. 推播新單通知給阿棠（LINE 優先、滿額自動改 Resend 寄信；僅帶姓名／LINE 名稱／手機末三碼，絕不帶完整手機與地址）
   await notifyAdminNewOrder({
-    orderNo: orderRow.order_no,
+    orderNo: result.orderNo,
     customerName,
     customerLineName: (body.customerLineName ?? "").trim().slice(0, 50),
     phoneLast3: customerPhone.slice(-3),
     shippingLabel: SHIPPING_LABELS[shippingMethod],
-    totalAmount,
-    itemsSummary: orderItemsPayload.map((i) => `${i.product_title} × ${i.quantity}`),
+    totalAmount: result.totalAmount,
+    itemsSummary: result.items.map((i) => `${i.title} × ${i.quantity}`),
   });
 
   return NextResponse.json({
     ok: true,
-    orderNo: orderRow.order_no,
-    totalAmount,
+    orderNo: result.orderNo,
+    subtotal: result.subtotal,
+    shippingFee: result.shippingFee,
+    totalAmount: result.totalAmount,
+    items: result.items,
   });
 }

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { BRAND } from "@/lib/constants";
 import { getSupabasePublicServerClient } from "@/lib/supabase/server";
-import { getCategoryLabel, STATUS_LABELS, type ProductRow } from "@/types/shop";
+import { getCategoryLabel, STATUS_LABELS, type ProductRow, type StoreSettingsRow } from "@/types/shop";
 import { IconArrowRight } from "@/components/Icons";
 import { CopyShareButton } from "@/components/CopyShareButton";
 import { AddToBagControl } from "@/components/AddToBagControl";
@@ -50,9 +50,30 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
+function formatPreorderClose(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+async function fetchStoreSettings(): Promise<StoreSettingsRow | null> {
+  const supabase = getSupabasePublicServerClient();
+  if (!supabase) return null;
+  const { data } = await supabase
+    .from("store_settings")
+    .select("*")
+    .eq("id", 1)
+    .maybeSingle();
+  return (data as StoreSettingsRow | null) ?? null;
+}
+
 async function ProductDetailContent({ params }: PageProps) {
   const { id } = await params;
-  const product = await fetchProductBySlug(id);
+  const [product, storeSettings] = await Promise.all([
+    fetchProductBySlug(id),
+    fetchStoreSettings(),
+  ]);
 
   if (!product) {
     return (
@@ -80,9 +101,17 @@ async function ProductDetailContent({ params }: PageProps) {
   }
 
   const isSoldOut = product.status === "sold_out" || product.stock === 0;
+  const isStorePaused = Boolean(storeSettings?.is_paused);
 
   return (
     <>
+      {isStorePaused && (
+        <div className="mb-6 border border-[var(--accent-cny)]/40 bg-[#FAF1F0] px-5 py-4 text-xs leading-relaxed text-[var(--accent-cny)]">
+          <div className="font-bold tracking-[0.1em]">暫停接單公告</div>
+          <p className="mt-1">{storeSettings?.pause_message}</p>
+        </div>
+      )}
+
       <nav aria-label="麵包屑" className="mb-8 text-xs tracking-[0.1em] text-[var(--ink-muted)]">
         <Link href="/shop" className="hover:text-[var(--ink-main)]">
           所有商品
@@ -198,7 +227,24 @@ async function ProductDetailContent({ params }: PageProps) {
             </div>
           </dl>
 
-          <AddToBagControl product={product} />
+          {product.status === "preorder" && (
+            <div className="border border-[var(--accent-camel)] bg-[var(--bg-band)]/75 p-4 text-xs leading-relaxed text-[var(--ink-main)] space-y-1">
+              <div className="font-bold tracking-[0.08em] text-[var(--accent-camel)]">
+                預購商品出貨提醒
+              </div>
+              {product.preorder_close_at && (
+                <div>預購結單時間：{formatPreorderClose(product.preorder_close_at)}</div>
+              )}
+              {product.estimated_ship_window && (
+                <div>預計出貨區間：{product.estimated_ship_window}</div>
+              )}
+              <div className="text-[var(--ink-muted)]">
+                若與現貨商品同筆下單，預設待預購到齊後一併寄出；如需先寄現貨請於 LINE@ 告知拆單（運費另計）。
+              </div>
+            </div>
+          )}
+
+          <AddToBagControl product={product} storePaused={isStorePaused} />
 
           <div className="pt-2 flex flex-wrap gap-3">
             <CopyShareButton slug={product.slug} />

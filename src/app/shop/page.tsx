@@ -70,11 +70,14 @@ async function ShopCatalog({
     ])
   );
 
+  const normalizedActiveCat = getCategoryLabel(activeCategory);
   const products =
     activeCategory === "all"
       ? allProducts
       : allProducts.filter(
-          (p) => p.category === activeCategory || getCategoryLabel(p.category) === activeCategory
+          (p) =>
+            p.category === activeCategory ||
+            getCategoryLabel(p.category) === normalizedActiveCat
         );
 
   return (
@@ -178,14 +181,14 @@ async function ShopCatalog({
       {/* 已連線但尚未上架商品 */}
       {supabase && !loadError && products.length === 0 && (
         <section className="mt-12 border border-dashed border-[var(--line-soft)] bg-[var(--bg-surface)] px-6 py-16 text-center space-y-3">
-          <div className="text-[10px] tracking-[0.24em] text-[var(--accent-camel)] uppercase">
-            EMPTY CATALOG
+          <div className="text-[11px] tracking-[0.22em] text-[var(--accent-camel)] uppercase">
+            COMING SOON
           </div>
           <h2 className="font-editorial text-lg tracking-[0.1em] text-[var(--ink-main)]">
-            此分類目前尚無上架商品
+            此分類目前正在籌備補貨中
           </h2>
           <p className="mx-auto max-w-md text-xs leading-[1.95] text-[var(--ink-muted)]">
-            請由手機管理後台新增商品並將狀態切換為「現貨」或「預購中」，前台就會立即呈現。
+            歡迎先逛逛其他在售手作作品，或前往過往作品集許願再開團！
           </p>
         </section>
       )}

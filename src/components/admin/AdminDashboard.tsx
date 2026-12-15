@@ -88,7 +88,8 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
   const [pauseMessageDraft, setPauseMessageDraft] = useState("");
   const [newCategoryName, setNewCategoryName] = useState("");
 
-  // 運費與滿額免運活動設定
+  // 商店設定區預設收合，讓阿棠手機打開後台首屏直接看到最新訂單
+  const [storePanelOpen, setStorePanelOpen] = useState(false);
   const [shippingEditorOpen, setShippingEditorOpen] = useState(false);
   const [freeThresholdDraft, setFreeThresholdDraft] = useState("1500");
   const [fee711Draft, setFee711Draft] = useState("38");
@@ -143,6 +144,13 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
   async function toggleStorePause() {
     if (!settings) return;
     const nextPaused = !settings.is_paused;
+    const confirmMsg = nextPaused
+      ? "確定要開啟「暫停接單」嗎？開啟後全站買家將暫時無法加入提籃與下單。"
+      : "確定要「恢復正常接單」嗎？";
+    if (!window.confirm(confirmMsg)) {
+      return;
+    }
+
     const { error } = await supabase
       .from("store_settings")
       .update({
@@ -478,34 +486,38 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
     <div className="min-h-screen bg-[var(--bg-canvas)] pb-24 print:bg-white print:pb-0">
       {/* 置頂手機單手操作 Header */}
       <header className="no-print sticky top-0 z-30 border-b border-[var(--line-soft)] bg-[var(--bg-canvas)]/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-3 sm:px-6">
-          <div>
-            <div className="text-[10px] tracking-[0.2em] text-[var(--accent-camel)] uppercase">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-4 py-2.5 sm:px-6">
+          <div className="min-w-0">
+            <div className="hidden sm:block text-[10px] tracking-[0.2em] text-[var(--accent-camel)] uppercase">
               All Smiling · Mobile Admin
             </div>
-            <div className="font-editorial text-sm tracking-[0.1em] text-[var(--ink-main)]">
-              工作室管理後台
+            <div className="truncate font-editorial text-sm sm:text-base tracking-[0.08em] text-[var(--ink-main)]">
+              兜笑了後台
             </div>
           </div>
-          <div className="flex items-center gap-1.5 sm:gap-2 text-xs">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2 text-xs">
             <Link
               href="/shop"
               target="_blank"
-              className="border border-[var(--line-soft)] bg-[var(--bg-surface)] px-2.5 sm:px-3 py-1.5 text-[var(--ink-main)] hover:border-[var(--ink-main)]"
+              className="inline-flex min-h-[38px] items-center border border-[var(--line-soft)] bg-[var(--bg-surface)] px-2.5 sm:px-3 text-[var(--ink-main)] hover:border-[var(--ink-main)]"
             >
               看前台
             </Link>
             <button
               type="button"
               onClick={() => setPwOpen(true)}
-              className="border border-[var(--line-soft)] bg-[var(--bg-surface)] px-2.5 sm:px-3 py-1.5 text-[var(--ink-muted)] hover:border-[var(--ink-main)] hover:text-[var(--ink-main)] cursor-pointer"
+              className="inline-flex min-h-[38px] items-center border border-[var(--line-soft)] bg-[var(--bg-surface)] px-2.5 sm:px-3 text-[var(--ink-muted)] hover:border-[var(--ink-main)] hover:text-[var(--ink-main)] cursor-pointer"
             >
               改密碼
             </button>
             <button
               type="button"
-              onClick={() => void onSignOut()}
-              className="border border-[var(--line-soft)] px-2.5 sm:px-3 py-1.5 text-[var(--ink-muted)] hover:border-[var(--ink-main)] hover:text-[var(--ink-main)] cursor-pointer"
+              onClick={() => {
+                if (window.confirm("確定要登出工作室後台嗎？")) {
+                  void onSignOut();
+                }
+              }}
+              className="inline-flex min-h-[38px] items-center border border-[var(--line-soft)] px-2.5 sm:px-3 text-[var(--ink-muted)] hover:border-[var(--ink-main)] hover:text-[var(--ink-main)] cursor-pointer"
             >
               登出
             </button>
@@ -520,27 +532,59 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
         </div>
       )}
 
-      <div className="mx-auto max-w-4xl space-y-6 px-4 pt-5 sm:px-6 print:max-w-none print:p-0">
-        {/* 登入身份 ＋ 暫停接單一鍵開關 */}
-        <section className="no-print border border-[var(--line-soft)] bg-[var(--bg-surface)] p-4 sm:p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs text-[var(--ink-muted)]">
-              登入帳號：<span className="text-[var(--ink-main)]">{adminEmail}</span>
-            </div>
-            {settings && (
-              <button
-                type="button"
-                onClick={() => void toggleStorePause()}
-                className={`rounded-full border px-4 py-1.5 text-xs tracking-[0.1em] transition cursor-pointer ${
-                  settings.is_paused
-                    ? "border-[var(--accent-cny)] bg-[var(--accent-cny)] text-white"
-                    : "border-[var(--ink-main)] bg-[var(--accent-butter)] text-[var(--ink-main)]"
+      <div className="mx-auto max-w-4xl space-y-4 px-4 pt-4 sm:px-6 print:max-w-none print:p-0">
+        {/* 極簡一行狀態膠囊（點開才展開暫停開關、公告與免運設定，不佔據手機首屏） */}
+        <section className="no-print border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3.5 py-3 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-block px-2.5 py-0.5 text-xs font-bold ${
+                  settings?.is_paused
+                    ? "bg-[var(--accent-cny)] text-white"
+                    : "bg-[var(--accent-butter)] text-[var(--ink-main)]"
                 }`}
               >
-                {settings.is_paused ? "目前：暫停接單中（點此恢復）" : "目前：正常接單（點此暫停）"}
-              </button>
-            )}
+                {settings?.is_paused ? "暫停接單中" : "正常接單中"}
+              </span>
+              {settings && (
+                <span className="text-[var(--ink-muted)]">
+                  {settings.free_shipping_threshold === 0
+                    ? "全館免運"
+                    : settings.free_shipping_threshold >= 999999
+                      ? "暫無免運"
+                      : `滿 $${settings.free_shipping_threshold.toLocaleString("zh-TW")} 免運`}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setStorePanelOpen((prev) => !prev)}
+              className="min-h-[36px] border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-3 py-1 text-xs text-[var(--ink-main)] hover:border-[var(--ink-main)] cursor-pointer"
+            >
+              {storePanelOpen ? "收起商店設定" : "商店設定（暫停／免運）"}
+            </button>
           </div>
+
+          {storePanelOpen && (
+            <div className="space-y-4 border-t border-[var(--line-soft)] pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs text-[var(--ink-muted)]">
+                  登入帳號：<span className="text-[var(--ink-main)]">{adminEmail}</span>
+                </div>
+                {settings && (
+                  <button
+                    type="button"
+                    onClick={() => void toggleStorePause()}
+                    className={`min-h-[40px] rounded-full border px-4 py-1.5 text-xs tracking-[0.08em] transition cursor-pointer ${
+                      settings.is_paused
+                        ? "border-[var(--accent-cny)] bg-[var(--accent-cny)] text-white"
+                        : "border-[var(--ink-main)] bg-[var(--accent-butter)] text-[var(--ink-main)]"
+                    }`}
+                  >
+                    {settings.is_paused ? "目前：暫停接單（點此恢復）" : "目前：正常接單（點此暫停）"}
+                  </button>
+                )}
+              </div>
 
           {settings && (
             <div className="space-y-3">
@@ -663,6 +707,8 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
                   </div>
                 )}
               </div>
+            </div>
+          )}
             </div>
           )}
         </section>
@@ -922,12 +968,12 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
         </div>
       )}
 
-      {/* 新增／編輯商品彈窗（手機全幅好操作） */}
+      {/* 新增／編輯商品彈窗（手機 dvh + 底部固定儲存列 + Safe-Area） */}
       {editorOpen && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4">
           <form
             onSubmit={(e) => void handleSaveProduct(e)}
-            className="max-h-[92vh] w-full max-w-lg overflow-y-auto border border-[var(--line-soft)] bg-[var(--bg-canvas)] p-5 sm:p-6 space-y-4"
+            className="max-h-[92dvh] w-full max-w-lg overflow-y-auto border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-5 pt-5 sm:px-6 sm:pt-6 space-y-4"
           >
             <div className="flex items-center justify-between border-b border-[var(--line-soft)] pb-3">
               <h3 className="font-editorial text-base tracking-[0.1em] text-[var(--ink-main)]">
@@ -1154,18 +1200,18 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
               </div>
             )}
 
-            <div className="flex items-center justify-end gap-2 border-t border-[var(--line-soft)] pt-4 text-xs">
+            <div className="sticky bottom-0 flex items-center justify-end gap-2 border-t border-[var(--line-soft)] bg-[var(--bg-canvas)] pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] text-xs">
               <button
                 type="button"
                 onClick={() => setEditorOpen(false)}
-                className="border border-[var(--line-soft)] px-4 py-2 text-[var(--ink-muted)] cursor-pointer"
+                className="min-h-[42px] border border-[var(--line-soft)] px-4 py-2 text-[var(--ink-muted)] cursor-pointer"
               >
                 取消
               </button>
               <button
                 type="submit"
                 disabled={saving || uploading}
-                className="rounded-full border border-[var(--ink-main)] bg-[var(--ink-main)] px-6 py-2 tracking-[0.14em] text-[var(--bg-canvas)] disabled:opacity-50 cursor-pointer"
+                className="min-h-[42px] rounded-full border border-[var(--ink-main)] bg-[var(--ink-main)] px-6 py-2 tracking-[0.14em] text-[var(--bg-canvas)] disabled:opacity-50 cursor-pointer"
               >
                 {saving ? "儲存中..." : "儲存商品"}
               </button>

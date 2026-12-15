@@ -75,17 +75,17 @@ export function SiteHeader() {
           </button>
         </nav>
 
-        {/* Mobile Menu Trigger */}
-        <div className="flex items-center gap-3 md:hidden">
+        {/* Mobile Menu Trigger (44x44px touch targets) */}
+        <div className="flex items-center gap-2 md:hidden">
           <button
             type="button"
             onClick={openDrawer}
             aria-label="開啟購物提籃"
-            className="relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-[var(--line-soft)] text-[var(--ink-main)] cursor-pointer"
+            className="relative inline-flex h-11 w-11 items-center justify-center rounded-full border border-[var(--line-soft)] text-[var(--ink-main)] cursor-pointer"
           >
             <IconBag className="h-4 w-4" />
             {totalCount > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--ink-main)] px-1 text-[9px] text-[var(--bg-canvas)]">
+              <span className="absolute right-0.5 top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--ink-main)] px-1 text-[10px] text-[var(--bg-canvas)]">
                 {totalCount}
               </span>
             )}
@@ -94,7 +94,7 @@ export function SiteHeader() {
             type="button"
             aria-label={menuOpen ? "關閉選單" : "開啟選單"}
             onClick={() => setMenuOpen((prev) => !prev)}
-            className="inline-flex h-9 w-9 items-center justify-center border border-[var(--line-soft)] text-[var(--ink-main)] cursor-pointer"
+            className="inline-flex h-11 w-11 items-center justify-center border border-[var(--line-soft)] text-[var(--ink-main)] cursor-pointer"
           >
             {menuOpen ? <IconClose className="h-4 w-4" /> : <IconMenu className="h-4 w-4" />}
           </button>

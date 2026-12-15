@@ -42,8 +42,12 @@ export default function TrackOrderPage() {
     setErrorMsg(null);
     setResult(null);
 
-    const cleanOrder = orderNo.trim().toUpperCase();
-    const cleanPhone = phone.replace(/\D/g, "");
+    const cleanOrder = orderNo.normalize("NFKC").replace(/\s+/g, "").toUpperCase();
+    const halfPhone = phone.normalize("NFKC").replace(/\D/g, "");
+    const cleanPhone =
+      halfPhone.startsWith("8869") && halfPhone.length === 12
+        ? `0${halfPhone.slice(3)}`
+        : halfPhone;
 
     if (!cleanOrder || cleanPhone.length < 9) {
       setErrorMsg("請完整輸入「訂單編號」與「下單手機號碼」進行雙重核對。");

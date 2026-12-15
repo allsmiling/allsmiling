@@ -31,7 +31,7 @@ export function ShopQuickAddButton({
     return (
       <Link
         href={`/product/${product.slug}`}
-        className="mt-2 block w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] py-1.5 text-center text-[11px] tracking-[0.12em] text-[var(--ink-main)] transition hover:border-[var(--ink-main)]"
+        className="mt-2 flex min-h-[42px] w-full items-center justify-center border border-[var(--line-soft)] bg-[var(--bg-surface)] px-2 py-2 text-center text-xs tracking-[0.08em] text-[var(--ink-main)] transition hover:border-[var(--ink-main)]"
       >
         前往填寫客製
       </Link>
@@ -57,7 +57,7 @@ export function ShopQuickAddButton({
           ""
         );
       }}
-      className="mt-2 block w-full border border-[var(--ink-main)] bg-[var(--bg-canvas)] py-1.5 text-center text-[11px] tracking-[0.12em] text-[var(--ink-main)] transition hover:bg-[var(--accent-butter)] cursor-pointer"
+      className="mt-2 flex min-h-[42px] w-full items-center justify-center border border-[var(--ink-main)] bg-[var(--bg-canvas)] px-2 py-2 text-center text-xs tracking-[0.08em] text-[var(--ink-main)] transition hover:bg-[var(--accent-butter)] cursor-pointer"
     >
       ＋ 加入提籃
     </button>

@@ -22,10 +22,10 @@ export function CartDrawer() {
         if (e.target === e.currentTarget) closeDrawer();
       }}
     >
-      <aside className="flex h-full w-full max-w-md flex-col border-l border-[var(--line-soft)] bg-[var(--bg-canvas)] shadow-xl">
-        <div className="flex items-center justify-between border-b border-[var(--line-soft)] px-5 py-4">
+      <aside className="flex h-dvh w-full max-w-md flex-col border-l border-[var(--line-soft)] bg-[var(--bg-canvas)] shadow-xl">
+        <div className="flex items-center justify-between border-b border-[var(--line-soft)] px-5 py-3.5">
           <div>
-            <div className="text-[10px] tracking-[0.22em] text-[var(--accent-camel)] uppercase">
+            <div className="text-[11px] tracking-[0.2em] text-[var(--accent-camel)] uppercase">
               SHOPPING BAG
             </div>
             <h2 className="font-editorial text-base tracking-[0.12em] text-[var(--ink-main)]">
@@ -36,9 +36,9 @@ export function CartDrawer() {
             type="button"
             aria-label="關閉提籃"
             onClick={closeDrawer}
-            className="p-1.5 text-[var(--ink-muted)] hover:text-[var(--ink-main)] cursor-pointer"
+            className="inline-flex h-11 w-11 items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-main)] cursor-pointer"
           >
-            <IconClose className="h-4 w-4" />
+            <IconClose className="h-5 w-5" />
           </button>
         </div>
 
@@ -101,19 +101,22 @@ export function CartDrawer() {
                         onClick={closeDrawer}
                         className="truncate font-editorial text-xs tracking-[0.06em] text-[var(--ink-main)] hover:text-[var(--accent-camel)]"
                       >
+                        <span className="mr-1.5 inline-block border border-[var(--line-soft)] bg-[var(--bg-band)] px-1.5 py-0.5 text-[11px] font-normal text-[var(--ink-muted)]">
+                          {item.status === "preorder" ? "預購" : "現貨"}
+                        </span>
                         {item.title}
                       </Link>
                       <button
                         type="button"
                         onClick={() => removeItem(item.productId, item.customNote)}
-                        className="text-[10px] text-[var(--ink-muted)] hover:text-[var(--accent-cny)] cursor-pointer"
+                        className="shrink-0 px-2 py-1 text-xs text-[var(--ink-muted)] hover:text-[var(--accent-cny)] cursor-pointer"
                       >
                         移除
                       </button>
                     </div>
 
                     {item.customNote && (
-                      <div className="text-[11px] text-[var(--ink-muted)]">
+                      <div className="text-xs text-[var(--ink-muted)]">
                         客製備註：{item.customNote}
                       </div>
                     )}
@@ -126,11 +129,11 @@ export function CartDrawer() {
                           onClick={() =>
                             updateQuantity(item.productId, item.customNote, item.quantity - 1)
                           }
-                          className="px-2 py-0.5 text-[var(--ink-main)] hover:bg-[var(--bg-band)] cursor-pointer"
+                          className="min-h-[38px] min-w-[38px] px-2.5 py-1.5 text-[var(--ink-main)] hover:bg-[var(--bg-band)] cursor-pointer"
                         >
                           −
                         </button>
-                        <span className="min-w-[1.8rem] text-center text-[11px]">
+                        <span className="min-w-[2.2rem] text-center text-xs font-bold">
                           {item.quantity}
                         </span>
                         <button
@@ -140,7 +143,7 @@ export function CartDrawer() {
                             updateQuantity(item.productId, item.customNote, item.quantity + 1)
                           }
                           disabled={item.quantity >= item.maxStock}
-                          className="px-2 py-0.5 text-[var(--ink-main)] hover:bg-[var(--bg-band)] disabled:opacity-40 cursor-pointer"
+                          className="min-h-[38px] min-w-[38px] px-2.5 py-1.5 text-[var(--ink-main)] hover:bg-[var(--bg-band)] disabled:opacity-40 cursor-pointer"
                         >
                           ＋
                         </button>
@@ -157,9 +160,9 @@ export function CartDrawer() {
           )}
         </div>
 
-        {/* 底部小計與前往結帳 */}
+        {/* 底部小計與前往結帳（保留 iPhone Safe-Area 留白） */}
         {items.length > 0 && (
-          <div className="border-t border-[var(--line-soft)] bg-[var(--bg-surface)] px-5 py-4 space-y-3">
+          <div className="border-t border-[var(--line-soft)] bg-[var(--bg-surface)] px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-3">
             <div className="flex items-baseline justify-between">
               <span className="text-xs text-[var(--ink-muted)]">商品小計（不含運費）</span>
               <span className="font-editorial text-lg tracking-[0.06em] text-[var(--ink-main)]">

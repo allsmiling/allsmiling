@@ -1,15 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useCart } from "@/components/CartProvider";
 import { BRAND } from "@/lib/constants";
 import { TW_ADDRESS_DATA, TW_CITIES } from "@/lib/twAddress";
+import { copyTextWithFallback } from "@/lib/clipboard";
 import { IconArrowRight, IconLock } from "@/components/Icons";
 
 type ShippingMethod = "711_myship" | "fami_good" | "post";
 type PostPaymentMethod = "line_pay" | "jkopay" | "atm";
 type InvoiceType = "two_part" | "three_part";
+
+const POST_PAYMENT_LABELS: Record<PostPaymentMethod, string> = {
+  line_pay: "LINE Pay",
+  jkopay: "街口支付",
+  atm: "ATM 轉帳",
+};
 
 const SHIPPING_LABELS: Record<ShippingMethod, string> = {
   "711_myship": "7-11 賣貨便（免填地址）",
@@ -22,6 +29,7 @@ interface OrderSuccessData {
   totalAmount: number;
   shippingMethod: ShippingMethod;
   summaryText: string;
+  oaMessageText: string;
 }
 
 export default function CheckoutPage() {
@@ -55,9 +63,14 @@ export default function CheckoutPage() {
   const [websiteTrap, setWebsiteTrap] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [orderResult, setOrderResult] = useState<OrderSuccessData | null>(null);
-  const [copiedSummary, setCopiedSummary] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
+
+  const hasInStock = items.some((i) => i.status === "in_stock");
+  const hasPreorder = items.some((i) => i.status === "preorder");
+  const hasMixedOrder = hasInStock && hasPreorder;
 
   // 手機送出訂單後強制捲回最頂端，立即呈現訂單完成資訊（避免停在頁尾）
   useEffect(() => {
@@ -90,6 +103,7 @@ export default function CheckoutPage() {
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (submittingRef.current) return;
     setErrorMsg(null);
 
     if (items.length === 0) {
@@ -97,7 +111,11 @@ export default function CheckoutPage() {
       return;
     }
 
-    const cleanPhone = customerPhone.replace(/\D/g, "");
+    const halfPhone = customerPhone.normalize("NFKC").replace(/\D/g, "");
+    const cleanPhone =
+      halfPhone.startsWith("8869") && halfPhone.length === 12
+        ? `0${halfPhone.slice(3)}`
+        : halfPhone;
     if (cleanPhone.length < 9 || cleanPhone.length > 10) {
       setErrorMsg("請輸入正確的台灣手機號碼（例如 09xxxxxxxx）。");
       return;
@@ -108,8 +126,9 @@ export default function CheckoutPage() {
       return;
     }
 
+    const cleanTaxId = invoiceTaxId.normalize("NFKC").replace(/\D/g, "");
     if (invoiceType === "three_part") {
-      if (!/^\d{8}$/.test(invoiceTaxId.trim())) {
+      if (!/^\d{8}$/.test(cleanTaxId)) {
         setErrorMsg("三聯式手寫發票請輸入 8 碼統一編號。");
         return;
       }
@@ -119,6 +138,7 @@ export default function CheckoutPage() {
       }
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const paymentMethod =
@@ -144,7 +164,7 @@ export default function CheckoutPage() {
           shippingDistrict: shippingMethod === "post" ? district : null,
           shippingAddress: shippingMethod === "post" ? addressDetail.trim() : null,
           invoiceType,
-          invoiceTaxId: invoiceType === "three_part" ? invoiceTaxId.trim() : null,
+          invoiceTaxId: invoiceType === "three_part" ? cleanTaxId : null,
           invoiceTitle: invoiceType === "three_part" ? invoiceTitle.trim() : null,
           customerNote: customerNote.trim(),
           items: items.map((i) => ({
@@ -160,6 +180,12 @@ export default function CheckoutPage() {
         error?: string;
         orderNo?: string;
         totalAmount?: number;
+        items?: Array<{
+          title: string;
+          unitPrice: number;
+          quantity: number;
+          customNote: string;
+        }>;
       };
 
       if (!res.ok || !data.ok || !data.orderNo) {
@@ -167,30 +193,69 @@ export default function CheckoutPage() {
         return;
       }
 
-      const itemLines = items
+      const verifiedItems =
+        Array.isArray(data.items) && data.items.length > 0
+          ? data.items
+          : items.map((i) => ({
+              title: i.title,
+              unitPrice: i.price,
+              quantity: i.quantity,
+              customNote: i.customNote,
+            }));
+
+      const itemLines = verifiedItems
         .map(
           (i) =>
-            `・${i.title} × ${i.quantity}（NT$${(i.price * i.quantity).toLocaleString("zh-TW")}）${
+            `・${i.title} × ${i.quantity}（NT$${(i.unitPrice * i.quantity).toLocaleString("zh-TW")}）${
               i.customNote ? `［備註：${i.customNote}］` : ""
             }`
         )
         .join("\n");
 
-      const summaryText = [
+      const finalTotal = data.totalAmount ?? totalAmount;
+      const totalItemCount = verifiedItems.reduce((s, i) => s + i.quantity, 0);
+
+      const summaryLines = [
         `【兜笑了官網訂單回報】`,
         `單號：${data.orderNo}`,
         `訂購人：${customerName.trim()}`,
         `取貨方式：${SHIPPING_LABELS[shippingMethod]}`,
+        ...(shippingMethod === "post"
+          ? [`付款方式：${POST_PAYMENT_LABELS[postPayment]}`]
+          : []),
         `明細：\n${itemLines}`,
-        `總金額：NT$ ${(data.totalAmount ?? totalAmount).toLocaleString("zh-TW")}`,
-        `發票：${invoiceType === "three_part" ? `三聯手寫（統編 ${invoiceTaxId.trim()}）` : "二聯手寫發票"}`,
+        `總金額：NT$ ${finalTotal.toLocaleString("zh-TW")}`,
+        `發票：${
+          invoiceType === "three_part"
+            ? `三聯手寫（統編 ${invoiceTaxId.trim()}／抬頭 ${invoiceTitle.trim()}）`
+            : "二聯手寫發票"
+        }`,
+        ...(customerNote.trim() ? [`訂單備註：${customerNote.trim()}`] : []),
+      ];
+      const summaryText = summaryLines.join("\n");
+
+      // 防止多品項時 LINE oaMessage URL 超過長度上限被截斷
+      const compactOaText = [
+        `【兜笑了官網訂單回報】`,
+        `單號：${data.orderNo}`,
+        `訂購人：${customerName.trim()}`,
+        `取貨方式：${SHIPPING_LABELS[shippingMethod]}`,
+        ...(shippingMethod === "post"
+          ? [`付款方式：${POST_PAYMENT_LABELS[postPayment]}`]
+          : []),
+        `共 ${totalItemCount} 件，總金額：NT$ ${finalTotal.toLocaleString("zh-TW")}`,
+        `（完整明細已於官網送出，請協助對單）`,
       ].join("\n");
+
+      const oaMessageText =
+        encodeURIComponent(summaryText).length > 1500 ? compactOaText : summaryText;
 
       setOrderResult({
         orderNo: data.orderNo,
-        totalAmount: data.totalAmount ?? totalAmount,
+        totalAmount: finalTotal,
         shippingMethod,
         summaryText,
+        oaMessageText,
       });
       try {
         localStorage.setItem("all_smiling_last_order_no", data.orderNo);
@@ -201,18 +266,15 @@ export default function CheckoutPage() {
     } catch {
       setErrorMsg("網路連線異常，請再試一次。");
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }
 
-  async function copySummaryAndOpenLine() {
+  async function copySummaryText() {
     if (!orderResult) return;
-    try {
-      await navigator.clipboard.writeText(orderResult.summaryText);
-      setCopiedSummary(true);
-    } catch {
-      setCopiedSummary(false);
-    }
+    const ok = await copyTextWithFallback(orderResult.summaryText);
+    setCopyStatus(ok ? "copied" : "failed");
   }
 
   if (orderResult) {
@@ -227,22 +289,38 @@ export default function CheckoutPage() {
               訂單已送出，請至 LINE@ 完成回報
             </h1>
             <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
-              系統已為您保留庫存 {BRAND.holdHours} 小時。請複製下方訂單資訊傳給官方 LINE@（{BRAND.lineAtId}）由粒沙為您對單。
+              系統已為您保留庫存 {BRAND.holdHours} 小時。請點擊下方按鈕將訂單資訊傳給官方 LINE@（{BRAND.lineAtId}）由粒沙為您對單。
             </p>
+            {orderResult.shippingMethod === "post" && (
+              <div className="mt-2 border border-[var(--accent-camel)] bg-[var(--bg-band)]/75 p-3 text-xs text-[var(--ink-main)]">
+                郵寄付款提醒：<strong>請先回報 LINE@ 對單，請勿先行匯款</strong>；待粒沙確認庫存與金額後，將提供匯款帳號或付款連結（請於 {BRAND.holdHours} 小時內完成付款）。
+              </div>
+            )}
+            {orderResult.shippingMethod === "711_myship" && (
+              <div className="mt-2 border border-[var(--accent-camel)] bg-[var(--bg-band)]/75 p-3 text-xs text-[var(--ink-main)]">
+                7-11 賣貨便提醒：請先回報 LINE@ 由粒沙確認金額與併單後，再依指示至賣貨便下單喔！
+              </div>
+            )}
           </div>
 
           <div className="border border-[var(--line-soft)] bg-[var(--bg-canvas)] p-4">
-            <pre className="whitespace-pre-wrap font-sans text-xs leading-[1.9] text-[var(--ink-main)]">
+            <pre className="select-all whitespace-pre-wrap font-sans text-xs leading-[1.9] text-[var(--ink-main)]">
               {orderResult.summaryText}
             </pre>
           </div>
 
+          {copyStatus === "failed" && (
+            <div className="border border-[var(--accent-cny)]/40 bg-[#FAF1F0] p-3 text-xs text-[var(--accent-cny)]">
+              您的瀏覽器限制自動複製，請直接長按上方框內訂單文字手動複製後傳給官方 LINE@（{BRAND.lineAtId}）。
+            </div>
+          )}
+
           <div className="flex flex-wrap gap-3">
             <a
-              href={`https://line.me/R/oaMessage/${BRAND.lineAtId}/?${encodeURIComponent(orderResult.summaryText)}`}
+              href={`https://line.me/R/oaMessage/${BRAND.lineAtId}/?${encodeURIComponent(orderResult.oaMessageText)}`}
               target="_blank"
               rel="noreferrer"
-              onClick={() => void copySummaryAndOpenLine()}
+              onClick={() => void copySummaryText()}
               className="inline-flex items-center gap-2 rounded-full border border-[var(--ink-main)] bg-[var(--accent-butter)] px-6 py-2.5 text-xs tracking-[0.12em] text-[var(--ink-main)] hover:bg-[var(--ink-main)] hover:text-[var(--bg-canvas)]"
             >
               <span>請按此複製訂單回傳官方Line@</span>
@@ -250,21 +328,11 @@ export default function CheckoutPage() {
             </a>
             <button
               type="button"
-              onClick={() => void copySummaryAndOpenLine()}
+              onClick={() => void copySummaryText()}
               className="rounded-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-5 py-2.5 text-xs tracking-[0.12em] text-[var(--ink-main)] hover:border-[var(--ink-main)] cursor-pointer"
             >
-              {copiedSummary ? "已複製訂單文字！" : "僅複製訂單文字"}
+              {copyStatus === "copied" ? "已複製訂單文字！" : "僅複製訂單文字"}
             </button>
-            {orderResult.shippingMethod === "711_myship" && (
-              <a
-                href={BRAND.myShipUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-2 rounded-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-5 py-2.5 text-xs tracking-[0.12em] text-[var(--ink-main)] hover:border-[var(--ink-main)]"
-              >
-                <span>7-11 賣貨便賣場</span>
-              </a>
-            )}
           </div>
 
           <div className="pt-2 text-xs text-[var(--ink-muted)]">
@@ -435,13 +503,13 @@ export default function CheckoutPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                   <div className="space-y-1">
                     <label className="block text-xs text-[var(--ink-main)]">縣市 *</label>
                     <select
                       value={city}
                       onChange={(e) => handleCityChange(e.target.value)}
-                      className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs outline-none"
+                      className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-2.5 text-xs outline-none"
                     >
                       {TW_CITIES.map((c) => (
                         <option key={c} value={c}>
@@ -455,7 +523,7 @@ export default function CheckoutPage() {
                     <select
                       value={district}
                       onChange={(e) => handleDistrictChange(e.target.value)}
-                      className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs outline-none"
+                      className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-2.5 text-xs outline-none"
                     >
                       {(TW_ADDRESS_DATA[city] ?? []).map((d) => (
                         <option key={d.name} value={d.name}>
@@ -464,13 +532,13 @@ export default function CheckoutPage() {
                       ))}
                     </select>
                   </div>
-                  <div className="space-y-1">
+                  <div className="col-span-2 sm:col-span-1 space-y-1">
                     <label className="block text-xs text-[var(--ink-main)]">郵遞區號</label>
                     <input
                       type="text"
                       readOnly
                       value={postalCode}
-                      className="w-full border border-[var(--line-soft)] bg-[var(--bg-band)]/50 px-2.5 py-2 text-xs text-[var(--ink-muted)]"
+                      className="w-full border border-[var(--line-soft)] bg-[var(--bg-band)]/50 px-2.5 py-2.5 text-xs text-[var(--ink-muted)]"
                     />
                   </div>
                 </div>
@@ -497,11 +565,11 @@ export default function CheckoutPage() {
             </h2>
             <p className="text-[11px] text-[var(--ink-muted)]">{BRAND.invoiceNote}</p>
 
-            <div className="grid grid-cols-2 gap-2.5 text-xs">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 text-xs">
               <button
                 type="button"
                 onClick={() => setInvoiceType("two_part")}
-                className={`border py-2.5 cursor-pointer ${
+                className={`border px-3 py-3 cursor-pointer ${
                   invoiceType === "two_part"
                     ? "border-[var(--ink-main)] bg-[var(--ink-main)] text-[var(--bg-canvas)]"
                     : "border-[var(--line-soft)] bg-[var(--bg-canvas)] text-[var(--ink-main)]"
@@ -512,7 +580,7 @@ export default function CheckoutPage() {
               <button
                 type="button"
                 onClick={() => setInvoiceType("three_part")}
-                className={`border py-2.5 cursor-pointer ${
+                className={`border px-3 py-3 cursor-pointer ${
                   invoiceType === "three_part"
                     ? "border-[var(--ink-main)] bg-[var(--ink-main)] text-[var(--bg-canvas)]"
                     : "border-[var(--line-soft)] bg-[var(--bg-canvas)] text-[var(--ink-main)]"
@@ -532,7 +600,9 @@ export default function CheckoutPage() {
                     maxLength={8}
                     required
                     value={invoiceTaxId}
-                    onChange={(e) => setInvoiceTaxId(e.target.value.replace(/\D/g, ""))}
+                    onChange={(e) =>
+                      setInvoiceTaxId(e.target.value.normalize("NFKC").replace(/\D/g, ""))
+                    }
                     className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-3 py-2 text-sm outline-none"
                   />
                 </div>
@@ -578,10 +648,13 @@ export default function CheckoutPage() {
                 >
                   <div className="min-w-0">
                     <div className="truncate text-[var(--ink-main)]">
+                      <span className="mr-1.5 inline-block border border-[var(--line-soft)] bg-[var(--bg-band)] px-1.5 py-0.5 text-[11px] text-[var(--ink-muted)]">
+                        {item.status === "preorder" ? "預購" : "現貨"}
+                      </span>
                       {item.title} × {item.quantity}
                     </div>
                     {item.customNote && (
-                      <div className="text-[11px] text-[var(--ink-muted)]">
+                      <div className="text-xs text-[var(--ink-muted)]">
                         備註：{item.customNote}
                       </div>
                     )}
@@ -592,6 +665,12 @@ export default function CheckoutPage() {
                 </li>
               ))}
             </ul>
+
+            {hasMixedOrder && (
+              <div className="border border-[var(--accent-camel)] bg-[var(--bg-band)]/75 p-3 text-xs leading-relaxed text-[var(--ink-main)]">
+                混單出貨提醒：本單同時包含<strong>現貨</strong>與<strong>預購</strong>商品，預設待預購到齊後一併寄出；如需先寄現貨，請於 LINE@ 告知協助拆單（拆單運費另計）。
+              </div>
+            )}
 
             <dl className="space-y-2 border-t border-[var(--line-soft)] pt-4 text-xs">
               <div className="flex justify-between text-[var(--ink-muted)]">
@@ -617,14 +696,20 @@ export default function CheckoutPage() {
             <button
               type="submit"
               disabled={submitting}
-              className="w-full rounded-full border border-[var(--ink-main)] bg-[var(--ink-main)] py-3 text-xs tracking-[0.18em] text-[var(--bg-canvas)] transition hover:opacity-90 disabled:opacity-50 cursor-pointer"
+              className="w-full rounded-full border border-[var(--ink-main)] bg-[var(--ink-main)] py-3.5 text-xs tracking-[0.18em] text-[var(--bg-canvas)] transition hover:opacity-90 disabled:opacity-50 cursor-pointer"
             >
               {submitting ? "送出訂單中..." : "確認送出訂單"}
             </button>
 
-            <div className="flex items-start gap-2 text-[11px] text-[var(--ink-muted)]">
-              <IconLock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>本站不儲存信用卡資料；送出後保留庫存 {BRAND.holdHours} 小時。</span>
+            <div className="flex items-start gap-2 text-xs text-[var(--ink-muted)]">
+              <IconLock className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                送出即表示同意{" "}
+                <Link href="/guide" target="_blank" className="underline text-[var(--ink-main)]">
+                  購物須知
+                </Link>
+                （客製商品不適用七日鑑賞期、保留庫存 {BRAND.holdHours} 小時；本站不儲存信用卡資料）。
+              </span>
             </div>
           </div>
         </aside>

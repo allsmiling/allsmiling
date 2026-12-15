@@ -11,6 +11,7 @@ import {
   type StoreSettingsRow,
 } from "@/types/shop";
 import { BRAND } from "@/lib/constants";
+import { copyTextWithFallback } from "@/lib/clipboard";
 import { IconClose } from "@/components/Icons";
 import { SmilingLoader } from "@/components/SmilingLoader";
 
@@ -104,6 +105,7 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
   const [trackingDrafts, setTrackingDrafts] = useState<Record<string, string>>({});
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [printOrders, setPrintOrders] = useState<OrderRow[]>([]);
+  const [batchToolsOpen, setBatchToolsOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const loadOrders = useCallback(async () => {
@@ -138,6 +140,11 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
   }, [loadOrders]);
 
   async function updateOrderStatus(order: OrderRow, nextStatus: OrderStatus) {
+    if (order.status === "cancelled" || order.status === "expired") {
+      showToast("已取消或逾期的訂單庫存已回補，不可直接改回有效狀態");
+      return;
+    }
+
     setBusyId(order.id);
     try {
       if (nextStatus === "cancelled" || nextStatus === "expired") {
@@ -226,12 +233,12 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
     kind: "confirm" | "producing" | "shipped" | "merged"
   ) {
     const text = buildLineTemplate(order, kind);
-    try {
-      await navigator.clipboard.writeText(text);
-      showToast("已複製 LINE 回覆模板，直接貼給客人即可");
-    } catch {
-      showToast("複製失敗，請確認瀏覽器剪貼簿權限");
-    }
+    const ok = await copyTextWithFallback(text);
+    showToast(
+      ok
+        ? "已複製 LINE 回覆模板，直接貼給客人即可"
+        : "目前瀏覽器限制自動複製，請改用 Safari／Chrome 開啟後台"
+    );
   }
 
   function toggleSelect(id: string) {
@@ -321,7 +328,7 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
         const subNote = [sub.admin_note, `已併入主單 ${mainOrder.order_no}`]
           .filter(Boolean)
           .join("｜");
-        await supabase
+        const { error: subErr } = await supabase
           .from("orders")
           .update({
             status: "cancelled",
@@ -332,6 +339,10 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
             admin_note: subNote,
           })
           .eq("id", sub.id);
+        if (subErr) {
+          showToast(`更新副單 ${sub.order_no} 狀態失敗：${subErr.message}`);
+          return;
+        }
       }
 
       setSelectedIds([]);
@@ -401,6 +412,7 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
           customer_note: order.customer_note,
           admin_note: `拆自現貨單 ${order.order_no}（預購品項）`,
           split_from_order_id: order.id,
+          expires_at: order.expires_at,
         })
         .select("id")
         .single();
@@ -412,13 +424,18 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
 
       // 2. 將預購品項移至子單
       const preItemIds = preorderItems.map((i) => i.id);
-      await supabase
+      const { error: moveSplitErr } = await supabase
         .from("order_items")
         .update({ order_id: newOrder.id })
         .in("id", preItemIds);
 
+      if (moveSplitErr) {
+        showToast(`拆單移動預購品項失敗：${moveSplitErr.message}`);
+        return;
+      }
+
       // 3. 更新原單金額（僅留現貨）
-      await supabase
+      const { error: updOrigErr } = await supabase
         .from("orders")
         .update({
           subtotal: stockSub,
@@ -429,6 +446,11 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
             .join("｜"),
         })
         .eq("id", order.id);
+
+      if (updOrigErr) {
+        showToast(`更新原單金額失敗：${updOrigErr.message}`);
+        return;
+      }
 
       showToast(`拆單完成！已產生預購子單 ${splitOrderNo}`);
       await loadOrders();
@@ -538,7 +560,11 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
     }
 
     const escapeCsv = (val: string | number) => {
-      const s = String(val ?? "");
+      let s = String(val ?? "");
+      // 防止 Excel / Google 試算表公式注入（CSV Injection）
+      if (/^[=+\-@\t\r]/.test(s)) {
+        s = `'${s}`;
+      }
       if (/[",\n\r]/.test(s)) {
         return `"${s.replace(/"/g, '""')}"`;
       }
@@ -609,29 +635,47 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
 
     // 加上 UTF-8 BOM 確保 Excel / Numbers / Google 試算表中文不亂碼
     const csvContent = "\uFEFF" + rows.join("\r\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
     const now = new Date();
     const dateStamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(
       now.getDate()
     ).padStart(2, "0")}`;
+    const filename = `兜笑了備貨清單-${dateStamp}.csv`;
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
 
+    // iPhone / 行動裝置若支援原生檔案分享，優先使用（可直接「儲存到檔案」或傳至 LINE）
+    if (typeof File !== "undefined" && typeof navigator !== "undefined" && navigator.canShare) {
+      const csvFile = new File([blob], filename, { type: "text/csv;charset=utf-8;" });
+      if (navigator.canShare({ files: [csvFile] })) {
+        void navigator
+          .share({ files: [csvFile], title: filename })
+          .then(() =>
+            showToast(`已分享／匯出 ${targets.length} 筆訂單（共 ${grandTotalQty} 件）備貨清單`)
+          )
+          .catch(() => {
+            // 使用者取消分享時靜默忽略
+          });
+        return;
+      }
+    }
+
+    const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `兜笑了備貨清單-${dateStamp}.csv`;
+    link.download = filename;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    // 延後 10 秒釋放 Blob URL，避免 Safari 下載尚未啟動就被撤銷
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
 
     showToast(`已匯出 ${targets.length} 筆訂單（共 ${grandTotalQty} 件）的備貨清單 CSV`);
   }
 
   return (
     <div className="space-y-4">
-      {/* 搜尋、批次操作（全選／批次列印／匯出備貨清單／併單）與重新整理列 */}
+      {/* 搜尋、可收合批次工具列與單行捲動狀態篩選（讓手機首屏直接露出第一筆訂單） */}
       <div className="no-print space-y-2.5">
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <input
             type="text"
             value={searchText}
@@ -639,71 +683,85 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
             placeholder="搜尋單號、姓名、手機或 LINE 名稱..."
             className="flex-1 border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs outline-none focus:border-[var(--accent-camel)]"
           />
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <button
               type="button"
-              disabled={busyId === "release-expired"}
-              onClick={() => void handleReleaseExpired()}
-              className="border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-1.5 text-[var(--ink-muted)] hover:border-[var(--ink-main)] hover:text-[var(--ink-main)] disabled:opacity-50 cursor-pointer"
+              onClick={() => setBatchToolsOpen((prev) => !prev)}
+              className={`min-h-[38px] border px-3 py-1.5 cursor-pointer ${
+                batchToolsOpen || selectedIds.length > 0
+                  ? "border-[var(--ink-main)] bg-[var(--accent-butter)] text-[var(--ink-main)]"
+                  : "border-[var(--line-soft)] bg-[var(--bg-surface)] text-[var(--ink-main)]"
+              }`}
             >
-              釋放逾 48h 未回報
+              批次工具{selectedIds.length > 0 ? ` (${selectedIds.length})` : ""}
             </button>
             <button
               type="button"
               onClick={() => void loadOrders()}
-              className="border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-1.5 text-[var(--ink-main)] hover:border-[var(--ink-main)] cursor-pointer"
+              className="min-h-[38px] border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-1.5 text-[var(--ink-main)] hover:border-[var(--ink-main)] cursor-pointer"
             >
               重新整理
             </button>
           </div>
         </div>
 
-        {/* 批次工具列：全選、批次列印 A5 貨單、匯出備貨清單、併單 */}
-        <div className="flex flex-wrap items-center gap-2 border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs">
-          <button
-            type="button"
-            disabled={selectableFilteredIds.length === 0}
-            onClick={toggleSelectAllFiltered}
-            className="border border-[var(--ink-main)] bg-[var(--bg-canvas)] px-3 py-1 text-[var(--ink-main)] hover:bg-[var(--accent-butter)] disabled:opacity-40 cursor-pointer"
-          >
-            {isAllFilteredSelected
-              ? `取消全選（${selectableFilteredIds.length}）`
-              : `全選目前列表（${selectableFilteredIds.length}）`}
-          </button>
-
-          <button
-            type="button"
-            disabled={selectedIds.length === 0}
-            onClick={handleBatchPrintA5}
-            className="border border-[var(--ink-main)] bg-[var(--ink-main)] px-3.5 py-1 text-[var(--bg-canvas)] hover:opacity-90 disabled:opacity-40 cursor-pointer"
-          >
-            批次列印 A5 貨單{selectedIds.length > 0 ? `（${selectedIds.length} 筆）` : ""}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleExportPrepCsv}
-            className="border border-[var(--ink-main)] bg-[var(--accent-butter)] px-3.5 py-1 text-[var(--ink-main)] hover:bg-[var(--ink-main)] hover:text-[var(--bg-canvas)] cursor-pointer"
-          >
-            {selectedIds.length > 0
-              ? `匯出備貨清單 CSV（已選 ${selectedIds.length} 筆）`
-              : "全選匯出備貨清單 CSV"}
-          </button>
-
-          {selectedIds.length >= 2 && (
+        {/* 批次工具列：展開或有勾選訂單時顯示 */}
+        {(batchToolsOpen || selectedIds.length > 0) && (
+          <div className="flex flex-wrap items-center gap-2 border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs">
             <button
               type="button"
-              onClick={() => void handleMergeSelected()}
-              className="border border-[var(--accent-camel)] bg-[var(--bg-canvas)] px-3.5 py-1 text-[var(--ink-main)] hover:bg-[var(--accent-butter)] cursor-pointer"
+              disabled={selectableFilteredIds.length === 0}
+              onClick={toggleSelectAllFiltered}
+              className="min-h-[38px] border border-[var(--ink-main)] bg-[var(--bg-canvas)] px-3 py-1 text-[var(--ink-main)] hover:bg-[var(--accent-butter)] disabled:opacity-40 cursor-pointer"
             >
-              併單省運費（已選 {selectedIds.length} 筆）
+              {isAllFilteredSelected
+                ? `取消全選（${selectableFilteredIds.length}）`
+                : `全選列表（${selectableFilteredIds.length}）`}
             </button>
-          )}
-        </div>
+
+            <button
+              type="button"
+              disabled={selectedIds.length === 0}
+              onClick={handleBatchPrintA5}
+              className="min-h-[38px] border border-[var(--ink-main)] bg-[var(--ink-main)] px-3.5 py-1 text-[var(--bg-canvas)] hover:opacity-90 disabled:opacity-40 cursor-pointer"
+            >
+              批次印 A5{selectedIds.length > 0 ? `（${selectedIds.length} 筆）` : ""}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportPrepCsv}
+              className="min-h-[38px] border border-[var(--ink-main)] bg-[var(--accent-butter)] px-3.5 py-1 text-[var(--ink-main)] hover:bg-[var(--ink-main)] hover:text-[var(--bg-canvas)] cursor-pointer"
+            >
+              {selectedIds.length > 0
+                ? `匯出備貨 CSV（${selectedIds.length} 筆）`
+                : "全選匯出備貨 CSV"}
+            </button>
+
+            {selectedIds.length >= 2 && (
+              <button
+                type="button"
+                onClick={() => void handleMergeSelected()}
+                className="min-h-[38px] border border-[var(--accent-camel)] bg-[var(--bg-canvas)] px-3.5 py-1 text-[var(--ink-main)] hover:bg-[var(--accent-butter)] cursor-pointer"
+              >
+                併單省運費（{selectedIds.length} 筆）
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={busyId === "release-expired"}
+              onClick={() => void handleReleaseExpired()}
+              className="min-h-[38px] border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-3 py-1 text-[var(--ink-muted)] hover:border-[var(--ink-main)] hover:text-[var(--ink-main)] disabled:opacity-50 cursor-pointer"
+            >
+              釋放逾 48h 未回報
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* 狀態篩選 */}
-      <div className="no-print flex flex-wrap gap-1.5 text-xs">
+      {/* 單行橫向捲動狀態篩選（手機不佔 3 行高度） */}
+      <div className="no-print flex flex-nowrap gap-1.5 overflow-x-auto pb-1 text-xs">
         {STATUS_TABS.map((tab) => {
           const count =
             tab.key === "all"
@@ -714,7 +772,7 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
               key={tab.key}
               type="button"
               onClick={() => setStatusFilter(tab.key)}
-              className={`border px-3 py-1 transition cursor-pointer ${
+              className={`shrink-0 min-h-[36px] border px-3 py-1 transition cursor-pointer ${
                 statusFilter === tab.key
                   ? "border-[var(--ink-main)] bg-[var(--ink-main)] text-[var(--bg-canvas)]"
                   : "border-[var(--line-soft)] bg-[var(--bg-surface)] text-[var(--ink-muted)]"
@@ -754,15 +812,17 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
               >
                 {/* 單頭：勾選併單＋單號＋狀態下拉 */}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line-soft)] pb-3">
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-1.5">
                     {order.status !== "cancelled" && order.status !== "expired" && (
-                      <input
-                        type="checkbox"
-                        aria-label={`選取訂單 ${order.order_no} 準備併單`}
-                        checked={isSelected}
-                        onChange={() => toggleSelect(order.id)}
-                        className="h-4 w-4 cursor-pointer"
-                      />
+                      <label className="inline-flex h-10 w-10 -ml-2 items-center justify-center cursor-pointer">
+                        <input
+                          type="checkbox"
+                          aria-label={`選取訂單 ${order.order_no} 準備併單或列印`}
+                          checked={isSelected}
+                          onChange={() => toggleSelect(order.id)}
+                          className="h-5 w-5 cursor-pointer"
+                        />
+                      </label>
                     )}
                     <div>
                       <div className="font-editorial text-sm tracking-[0.08em] text-[var(--ink-main)]">
@@ -775,21 +835,27 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <select
-                      aria-label={`切換 ${order.order_no} 狀態`}
-                      disabled={isBusy}
-                      value={order.status}
-                      onChange={(e) =>
-                        void updateOrderStatus(order, e.target.value as OrderStatus)
-                      }
-                      className="border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs text-[var(--ink-main)] outline-none"
-                    >
-                      {(Object.keys(ORDER_STATUS_LABELS) as OrderStatus[]).map((st) => (
-                        <option key={st} value={st}>
-                          {ORDER_STATUS_LABELS[st]}
-                        </option>
-                      ))}
-                    </select>
+                    {order.status === "cancelled" || order.status === "expired" ? (
+                      <span className="border border-[var(--line-soft)] bg-[var(--bg-band)] px-2.5 py-1 text-xs text-[var(--ink-muted)]">
+                        {ORDER_STATUS_LABELS[order.status]}（庫存已回補）
+                      </span>
+                    ) : (
+                      <select
+                        aria-label={`切換 ${order.order_no} 狀態`}
+                        disabled={isBusy}
+                        value={order.status}
+                        onChange={(e) =>
+                          void updateOrderStatus(order, e.target.value as OrderStatus)
+                        }
+                        className="border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs text-[var(--ink-main)] outline-none"
+                      >
+                        {(Object.keys(ORDER_STATUS_LABELS) as OrderStatus[]).map((st) => (
+                          <option key={st} value={st}>
+                            {ORDER_STATUS_LABELS[st]}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     <button
                       type="button"
                       onClick={() => setPrintOrders([order])}
@@ -961,7 +1027,7 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
       {/* A5 個人工作室出貨單列印視窗（支援單筆與全選批次連續分頁列印） */}
       {printOrders.length > 0 && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 print:static print:block print:bg-white print:p-0">
-          <div className="max-h-[92vh] w-full max-w-[148mm] overflow-y-auto border border-[var(--line-soft)] bg-white p-6 text-[var(--ink-main)] shadow-xl print:max-h-none print:max-w-none print:overflow-visible print:border-0 print:p-0 print:shadow-none space-y-6">
+          <div className="max-h-[92dvh] w-full max-w-[148mm] overflow-y-auto border border-[var(--line-soft)] bg-white p-6 text-[var(--ink-main)] shadow-xl print:max-h-none print:max-w-none print:overflow-visible print:border-0 print:p-0 print:shadow-none space-y-6">
             <div className="no-print sticky top-0 z-10 flex items-center justify-between border-b border-[var(--line-soft)] bg-white pb-3">
               <span className="text-xs tracking-[0.1em] text-[var(--ink-muted)]">
                 A5 工作室出貨單預覽（共 {printOrders.length} 張，列印時自動一單一頁）
@@ -1046,23 +1112,32 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
                 <table className="w-full border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-black text-left text-[11px]">
+                      <th className="py-1.5 w-7 text-center">揀</th>
                       <th className="py-1.5">品項與備註</th>
-                      <th className="py-1.5 text-center w-14">數量</th>
+                      <th className="py-1.5 text-center w-12">數量</th>
                       <th className="py-1.5 text-right w-20">小計</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-200">
                     {(slipOrder.order_items ?? []).map((item) => (
                       <tr key={item.id}>
+                        <td className="py-2 text-center align-top">
+                          <span className="inline-block h-3.5 w-3.5 border border-black" />
+                        </td>
                         <td className="py-2 pr-2">
-                          <div>{item.product_title}</div>
+                          <div>
+                            <span className="mr-1 text-[10px] text-neutral-600">
+                              [{item.product_status_snapshot === "preorder" ? "預購" : "現貨"}]
+                            </span>
+                            {item.product_title}
+                          </div>
                           {item.custom_note && (
-                            <div className="text-[10px] text-neutral-600">
-                              備註：{item.custom_note}
+                            <div className="text-[10px] text-neutral-700">
+                              客製備註：{item.custom_note}
                             </div>
                           )}
                         </td>
-                        <td className="py-2 text-center">{item.quantity}</td>
+                        <td className="py-2 text-center font-semibold">{item.quantity}</td>
                         <td className="py-2 text-right">
                           NT$ {(item.unit_price * item.quantity).toLocaleString("zh-TW")}
                         </td>
@@ -1071,7 +1146,11 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
                   </tbody>
                 </table>
 
-                <div className="flex justify-end border-t border-black pt-2.5">
+                <div className="flex items-end justify-between border-t border-black pt-2.5">
+                  <div className="text-xs font-semibold">
+                    總件數：共{" "}
+                    {(slipOrder.order_items ?? []).reduce((s, i) => s + i.quantity, 0)} 件
+                  </div>
                   <div className="w-44 space-y-1 text-right">
                     <div className="flex justify-between text-[11px] text-neutral-600">
                       <span>商品小計</span>
@@ -1085,6 +1164,17 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
                       <span>總金額</span>
                       <span>NT$ {slipOrder.total_amount.toLocaleString("zh-TW")}</span>
                     </div>
+                  </div>
+                </div>
+
+                {/* 手寫發票隨貨附醒目確認欄 */}
+                <div className="flex items-start gap-2 border border-black p-2.5 text-[11px]">
+                  <span className="mt-0.5 inline-block h-3.5 w-3.5 shrink-0 border border-black" />
+                  <div>
+                    <span className="font-bold">已開立並隨貨附手寫發票：</span>
+                    {slipOrder.invoice_type === "three_part"
+                      ? `三聯式（統編 ${slipOrder.invoice_tax_id}／抬頭 ${slipOrder.invoice_title}）`
+                      : "二聯式手寫發票"}
                   </div>
                 </div>
 
