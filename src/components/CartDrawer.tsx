@@ -6,8 +6,16 @@ import { useCart } from "@/components/CartProvider";
 import { IconArrowRight, IconClose } from "@/components/Icons";
 
 export function CartDrawer() {
-  const { items, drawerOpen, subtotal, shippingConfig, closeDrawer, updateQuantity, removeItem } =
-    useCart();
+  const {
+    items,
+    drawerOpen,
+    subtotal,
+    shippingConfig,
+    closeDrawer,
+    triggerSheepCelebration,
+    updateQuantity,
+    removeItem,
+  } = useCart();
 
   if (!drawerOpen) return null;
 
@@ -189,7 +197,10 @@ export function CartDrawer() {
             </div>
             <Link
               href="/checkout"
-              onClick={closeDrawer}
+              onClick={() => {
+                triggerSheepCelebration();
+                closeDrawer();
+              }}
               className="flex w-full items-center justify-center gap-2 rounded-full border border-[var(--ink-main)] bg-[var(--ink-main)] py-3 text-xs tracking-[0.18em] text-[var(--bg-canvas)] transition hover:opacity-90"
             >
               <span>前往填寫取貨資料</span>

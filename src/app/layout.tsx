@@ -6,6 +6,7 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { CartProvider } from "@/components/CartProvider";
 import { CartDrawer } from "@/components/CartDrawer";
+import { SheepCelebration } from "@/components/SheepCelebration";
 import { BRAND } from "@/lib/constants";
 
 const notoSansTC = Noto_Sans_TC({
@@ -51,6 +52,7 @@ export default function RootLayout({
             <SiteFooter />
           </Suspense>
           <CartDrawer />
+          <SheepCelebration />
         </CartProvider>
       </body>
     </html>
