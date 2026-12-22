@@ -16,11 +16,19 @@ const notoSansTC = Noto_Sans_TC({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_SITE_URL || "https://allsmiling.vercel.app"
+  ),
   title: {
     default: `${BRAND.nameZh} ${BRAND.nameEn}｜原創插畫・手繪春聯・手作布藝`,
     template: `%s｜${BRAND.nameZh} ${BRAND.nameEn}`,
   },
   description: BRAND.tagline,
+  openGraph: {
+    title: `${BRAND.nameZh} ${BRAND.nameEn}｜原創插畫・手繪春聯・手作布藝`,
+    description: BRAND.tagline,
+    images: [{ url: "/images/logo.jpg", alt: `${BRAND.nameZh} ${BRAND.nameEn}` }],
+  },
 };
 
 export default function RootLayout({
