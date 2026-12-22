@@ -343,7 +343,7 @@ export default function CheckoutPage() {
               </div>
             )}
             {orderResult.shippingMethod === "711_myship" && (
-              <div className="mt-2 border border-[var(--accent-camel)] bg-[var(--bg-band)]/75 p-3 text-xs text-[var(--ink-main)]">
+              <div className="mt-2 border-2 border-[var(--accent-cny)] bg-[var(--accent-cny)] px-4 py-3.5 text-sm font-bold leading-relaxed text-white">
                 7-11 賣貨便提醒：請先回報 LINE@ 由粒沙確認金額與併單後，再依指示至賣貨便下單喔！
               </div>
             )}
@@ -367,26 +367,23 @@ export default function CheckoutPage() {
               target="_blank"
               rel="noreferrer"
               onClick={() => void copySummaryText()}
-              className="inline-flex items-center gap-2 rounded-full border border-[var(--ink-main)] bg-[var(--accent-butter)] px-6 py-2.5 text-xs tracking-[0.12em] text-[var(--ink-main)] hover:bg-[var(--ink-main)] hover:text-[var(--bg-canvas)]"
+              className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-full border border-[var(--ink-main)] bg-[var(--accent-butter)] px-6 py-3 text-xs font-bold tracking-[0.12em] text-[var(--ink-main)] hover:bg-[var(--ink-main)] hover:text-[var(--bg-canvas)]"
             >
-              <span>請按此複製訂單回傳官方Line@</span>
+              <span>
+                {copyStatus === "copied"
+                  ? "已複製訂單！請於 LINE@ 直接送出"
+                  : "請按此複製訂單回傳官方Line@"}
+              </span>
               <IconArrowRight className="h-3.5 w-3.5" />
             </a>
-            <button
-              type="button"
-              onClick={() => void copySummaryText()}
-              className="rounded-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-5 py-2.5 text-xs tracking-[0.12em] text-[var(--ink-main)] hover:border-[var(--ink-main)] cursor-pointer"
-            >
-              {copyStatus === "copied" ? "已複製訂單文字！" : "僅複製訂單文字"}
-            </button>
           </div>
 
           <div className="pt-2 text-xs text-[var(--ink-muted)]">
-            之後隨時可憑「單號 {orderResult.orderNo} ＋ 下單手機」至{" "}
+            之後隨時可憑「訂購人姓名 ＋ 下單手機」至{" "}
             <Link href="/track" className="border-b border-[var(--ink-main)] text-[var(--ink-main)]">
               查詢訂單
             </Link>{" "}
-            追蹤製作與寄件進度。
+            追蹤製作與寄件進度（不用記訂單編號也能查）。
           </div>
         </div>
       </div>

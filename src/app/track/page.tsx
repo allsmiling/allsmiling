@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { BRAND } from "@/lib/constants";
 import { IconLock } from "@/components/Icons";
 
@@ -30,37 +30,34 @@ interface TrackedOrder {
   } | null;
 }
 
+function formatDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export default function TrackOrderPage() {
-  const [orderNo, setOrderNo] = useState("");
+  const [customerName, setCustomerName] = useState("");
   const [phone, setPhone] = useState("");
-  const [lastOrderNo, setLastOrderNo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [result, setResult] = useState<TrackedOrder | null>(null);
-
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("all_smiling_last_order_no");
-      if (saved) setLastOrderNo(saved);
-    } catch {
-      // ignore
-    }
-  }, []);
+  const [results, setResults] = useState<TrackedOrder[]>([]);
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setErrorMsg(null);
-    setResult(null);
+    setResults([]);
 
-    const cleanOrder = orderNo.normalize("NFKC").replace(/\s+/g, "").toUpperCase();
+    const cleanName = customerName.normalize("NFKC").trim();
     const halfPhone = phone.normalize("NFKC").replace(/\D/g, "");
     const cleanPhone =
       halfPhone.startsWith("8869") && halfPhone.length === 12
         ? `0${halfPhone.slice(3)}`
         : halfPhone;
 
-    if (!cleanOrder || cleanPhone.length < 9) {
-      setErrorMsg("請完整輸入「訂單編號」與「下單手機號碼」進行雙重核對。");
+    if (!cleanName || cleanPhone.length < 9) {
+      setErrorMsg("請完整輸入「訂購人姓名」與「下單手機號碼」進行核對。");
       return;
     }
 
@@ -69,21 +66,21 @@ export default function TrackOrderPage() {
       const res = await fetch("/api/orders/track", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orderNo: cleanOrder, phone: cleanPhone }),
+        body: JSON.stringify({ customerName: cleanName, phone: cleanPhone }),
       });
 
       const data = (await res.json()) as {
         ok?: boolean;
         error?: string;
-        order?: TrackedOrder;
+        orders?: TrackedOrder[];
       };
 
-      if (!res.ok || !data.ok || !data.order) {
-        setErrorMsg(data.error ?? "查無符合的訂單，請確認單號與手機號碼。");
+      if (!res.ok || !data.ok || !Array.isArray(data.orders) || data.orders.length === 0) {
+        setErrorMsg(data.error ?? "查無符合的訂單，請確認訂購人姓名與手機號碼是否正確。");
         return;
       }
 
-      setResult(data.order);
+      setResults(data.orders);
     } catch {
       setErrorMsg("查詢失敗，請檢查網路連線後重試。");
     } finally {
@@ -101,7 +98,7 @@ export default function TrackOrderPage() {
           查詢訂單進度
         </h1>
         <p className="text-xs leading-[1.95] text-[var(--ink-muted)]">
-          免登入即可查詢製作與寄件進度。為保護顧客個資，查詢需同時核對「訂單編號」與「下單手機號碼」。
+          免登入、免記訂單編號即可查詢！為保護顧客個資，輸入下單時填寫的「訂購人姓名」與「手機號碼」即可查看您的全部訂單與寄件進度。
         </p>
       </header>
 
@@ -110,27 +107,22 @@ export default function TrackOrderPage() {
         className="mt-10 border border-[var(--line-soft)] bg-[var(--bg-surface)] p-6 sm:p-8 space-y-6"
       >
         <div className="space-y-2">
-          <label htmlFor="orderNo" className="block text-xs tracking-[0.12em] text-[var(--ink-main)]">
-            訂單編號
+          <label
+            htmlFor="customerName"
+            className="block text-xs tracking-[0.12em] text-[var(--ink-main)]"
+          >
+            訂購人姓名
           </label>
           <input
-            id="orderNo"
+            id="customerName"
             type="text"
             required
-            value={orderNo}
-            onChange={(e) => setOrderNo(e.target.value)}
-            placeholder="例如：AS261208-XXXX"
+            maxLength={40}
+            value={customerName}
+            onChange={(e) => setCustomerName(e.target.value)}
+            placeholder="請輸入下單時填寫的真實姓名"
             className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm outline-none focus:border-[var(--accent-camel)]"
           />
-          {lastOrderNo && (
-            <button
-              type="button"
-              onClick={() => setOrderNo(lastOrderNo)}
-              className="text-xs text-[var(--accent-camel)] underline cursor-pointer"
-            >
-              帶入此手機最近一筆單號：{lastOrderNo}
-            </button>
-          )}
         </div>
 
         <div className="space-y-2">
@@ -154,7 +146,7 @@ export default function TrackOrderPage() {
           disabled={loading}
           className="w-full rounded-full border border-[var(--ink-main)] bg-[var(--ink-main)] py-3 text-xs tracking-[0.18em] text-[var(--bg-canvas)] transition hover:opacity-90 disabled:opacity-50 cursor-pointer"
         >
-          {loading ? "核對查詢中..." : "雙重核對並查詢"}
+          {loading ? "核對查詢中..." : "查詢我的訂單"}
         </button>
 
         {errorMsg && (
@@ -163,96 +155,115 @@ export default function TrackOrderPage() {
           </div>
         )}
 
-        {result && (
-          <div className="border border-[var(--line-soft)] bg-[var(--bg-canvas)] p-5 space-y-4">
-            <div className="flex items-baseline justify-between border-b border-[var(--line-soft)] pb-3">
-              <span className="font-editorial text-sm tracking-[0.08em] text-[var(--ink-main)]">
-                {result.orderNo}
-              </span>
-              <span className="text-xs text-[var(--accent-camel)]">{result.statusLabel}</span>
+        {results.length > 0 && (
+          <div className="space-y-4">
+            <div className="text-xs font-bold text-[var(--ink-main)]">
+              共找到 {results.length} 筆訂單紀錄（由新到舊）
             </div>
 
-            <dl className="space-y-2 text-xs">
-              <div className="flex justify-between">
-                <dt className="text-[var(--ink-muted)]">訂購人</dt>
-                <dd className="text-[var(--ink-main)]">{result.maskedName}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-[var(--ink-muted)]">取貨方式</dt>
-                <dd className="text-[var(--ink-main)]">{result.shippingLabel}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-[var(--ink-muted)]">訂單總額</dt>
-                <dd className="text-[var(--ink-main)]">
-                  NT$ {result.totalAmount.toLocaleString("zh-TW")}
-                </dd>
-              </div>
-              {result.trackingNumber && (
-                <div className="flex justify-between">
-                  <dt className="text-[var(--ink-muted)]">寄件編號</dt>
-                  <dd className="font-mono text-[var(--ink-main)]">{result.trackingNumber}</dd>
-                </div>
-              )}
-            </dl>
-
-            {result.items.length > 0 && (
-              <div className="border-t border-[var(--line-soft)] pt-3 space-y-1.5 text-xs">
-                <div className="text-[11px] text-[var(--ink-muted)]">訂購品項</div>
-                {result.items.map((item, idx) => (
-                  <div key={idx} className="flex justify-between text-[var(--ink-main)]">
-                    <span>
-                      {item.product_title} × {item.quantity}
-                    </span>
-                    <span>NT$ {(item.unit_price * item.quantity).toLocaleString("zh-TW")}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-            {result.campaignBatch && (
-              <div className="border border-[var(--ink-main)] bg-[var(--accent-butter)]/35 p-4 space-y-2.5 text-xs">
-                <div className="font-bold text-[var(--ink-main)]">
-                  【{result.campaignBatch.campaignName}】您的本檔期累計總覽（共{" "}
-                  {result.campaignBatch.orderCount} 筆加單）
-                </div>
-                <div className="text-[var(--ink-muted)]">
-                  包含單號：{result.campaignBatch.allOrderNos.join("、")}
-                </div>
-                <div className="space-y-1 border-t border-[var(--line-soft)] pt-2">
-                  {result.campaignBatch.combinedItems.map((ci, idx) => (
-                    <div key={idx} className="flex justify-between text-[var(--ink-main)]">
-                      <span>
-                        ・{ci.title} × {ci.quantity}
-                      </span>
-                      <span>NT$ {(ci.unitPrice * ci.quantity).toLocaleString("zh-TW")}</span>
+            {results.map((order) => (
+              <div
+                key={order.orderNo}
+                className="border border-[var(--line-soft)] bg-[var(--bg-canvas)] p-5 space-y-4"
+              >
+                <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--line-soft)] pb-3">
+                  <div>
+                    <div className="font-editorial text-sm tracking-[0.08em] text-[var(--ink-main)]">
+                      {order.orderNo}
                     </div>
-                  ))}
-                </div>
-                <div className="flex justify-between border-t border-[var(--line-soft)] pt-2 font-bold text-[var(--ink-main)]">
-                  <span>本檔期累計商品金額</span>
-                  <span>
-                    NT$ {result.campaignBatch.combinedSubtotal.toLocaleString("zh-TW")}
+                    <div className="text-[11px] text-[var(--ink-muted)]">
+                      下單時間：{formatDate(order.createdAt)}
+                    </div>
+                  </div>
+                  <span className="text-xs font-bold text-[var(--accent-camel)]">
+                    {order.statusLabel}
                   </span>
                 </div>
-                {result.campaignBatch.freeShippingThreshold < 999999 && (
-                  <div className="text-[var(--ink-muted)]">
-                    {result.campaignBatch.combinedSubtotal >=
-                    result.campaignBatch.freeShippingThreshold
-                      ? "已達本檔期免運門檻！"
-                      : `再加購 NT$ ${(
-                          result.campaignBatch.freeShippingThreshold -
-                          result.campaignBatch.combinedSubtotal
-                        ).toLocaleString("zh-TW")} 即可達免運門檻`}
+
+                <dl className="space-y-2 text-xs">
+                  <div className="flex justify-between">
+                    <dt className="text-[var(--ink-muted)]">訂購人</dt>
+                    <dd className="text-[var(--ink-main)]">{order.maskedName}</dd>
+                  </div>
+                  <div className="flex justify-between">
+                    <dt className="text-[var(--ink-muted)]">取貨方式</dt>
+                    <dd className="text-[var(--ink-main)]">{order.shippingLabel}</dd>
+                  </div>
+                  <div className="flex justify-between">
+                    <dt className="text-[var(--ink-muted)]">訂單總額</dt>
+                    <dd className="font-bold text-[var(--ink-main)]">
+                      NT$ {order.totalAmount.toLocaleString("zh-TW")}
+                    </dd>
+                  </div>
+                  {order.trackingNumber && (
+                    <div className="flex justify-between">
+                      <dt className="text-[var(--ink-muted)]">寄件編號</dt>
+                      <dd className="font-mono text-[var(--ink-main)]">{order.trackingNumber}</dd>
+                    </div>
+                  )}
+                </dl>
+
+                {order.items.length > 0 && (
+                  <div className="border-t border-[var(--line-soft)] pt-3 space-y-1.5 text-xs">
+                    <div className="text-[11px] text-[var(--ink-muted)]">訂購品項</div>
+                    {order.items.map((item, idx) => (
+                      <div key={idx} className="flex justify-between text-[var(--ink-main)]">
+                        <span>
+                          {item.product_title} × {item.quantity}
+                        </span>
+                        <span>NT$ {(item.unit_price * item.quantity).toLocaleString("zh-TW")}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {order.campaignBatch && (
+                  <div className="border border-[var(--ink-main)] bg-[var(--accent-butter)]/35 p-4 space-y-2.5 text-xs">
+                    <div className="font-bold text-[var(--ink-main)]">
+                      【{order.campaignBatch.campaignName}】您的本檔期累計總覽（共{" "}
+                      {order.campaignBatch.orderCount} 筆加單）
+                    </div>
+                    <div className="text-[var(--ink-muted)]">
+                      包含單號：{order.campaignBatch.allOrderNos.join("、")}
+                    </div>
+                    <div className="space-y-1 border-t border-[var(--line-soft)] pt-2">
+                      {order.campaignBatch.combinedItems.map((ci, idx) => (
+                        <div key={idx} className="flex justify-between text-[var(--ink-main)]">
+                          <span>
+                            ・{ci.title} × {ci.quantity}
+                          </span>
+                          <span>NT$ {(ci.unitPrice * ci.quantity).toLocaleString("zh-TW")}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex justify-between border-t border-[var(--line-soft)] pt-2 font-bold text-[var(--ink-main)]">
+                      <span>本檔期累計商品金額</span>
+                      <span>
+                        NT$ {order.campaignBatch.combinedSubtotal.toLocaleString("zh-TW")}
+                      </span>
+                    </div>
+                    {order.campaignBatch.freeShippingThreshold < 999999 && (
+                      <div className="text-[var(--ink-muted)]">
+                        {order.campaignBatch.combinedSubtotal >=
+                        order.campaignBatch.freeShippingThreshold
+                          ? "已達本檔期免運門檻！"
+                          : `再加購 NT$ ${(
+                              order.campaignBatch.freeShippingThreshold -
+                              order.campaignBatch.combinedSubtotal
+                            ).toLocaleString("zh-TW")} 即可達免運門檻`}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
-            )}
+            ))}
           </div>
         )}
 
         <div className="flex items-start gap-2 pt-2 text-[11px] text-[var(--ink-muted)]">
           <IconLock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>
-            忘記單號請直接私訊官方 LINE@（{BRAND.lineAtId}）由粒沙為您查詢。
+            若查詢不到訂單或需修改資料，請直接私訊官方 LINE@（{BRAND.lineAtId}）由粒沙為您協助。
           </span>
         </div>
       </form>
