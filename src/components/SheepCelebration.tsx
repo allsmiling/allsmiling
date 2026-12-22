@@ -1,14 +1,42 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { useCart } from "@/components/CartProvider";
+
+interface ParticleSpec {
+  id: number;
+  isCoin: boolean;
+  size: number;
+  color: string;
+  dx: number;
+  up: number;
+  dur: number;
+}
+
+const RIBBON_COLORS = ["#e0484a", "#ff8f6b", "#4fc3d0"];
+
+// 24 顆固定分布＋微隨機感的金幣與彩帶（純 CSS 動畫，iPhone Safari / LINE 瀏覽器 100% 順暢播放）
+const PARTICLES: ParticleSpec[] = Array.from({ length: 24 }, (_, i) => {
+  const spread = ((i / 23) - 0.5) * 210 + ((i % 3) - 1) * 14;
+  const up = 85 + ((i * 37) % 85);
+  const dur = 1.35 + ((i * 19) % 55) / 100;
+  const size = 7 + (i % 5);
+  return {
+    id: i,
+    isCoin: i % 2 === 0,
+    size,
+    color: RIBBON_COLORS[i % 3],
+    dx: Math.round(spread),
+    up,
+    dur,
+  };
+});
 
 export function SheepCelebration() {
   const { sheepTriggerId } = useCart();
   const [visibleKey, setVisibleKey] = useState(0);
-  const containerRef = useRef<HTMLDivElement | null>(null);
 
-  // 預先載入小羊圖片，確保點擊結帳當下 0 延遲完整播放彈跳、光暈與金幣彩帶
+  // 預先載入小羊圖片，確保手機點擊結帳瞬間 0 延遲
   useEffect(() => {
     const preload = new window.Image();
     preload.src = "/images/sheep-ingot.webp";
@@ -16,66 +44,17 @@ export function SheepCelebration() {
 
   useEffect(() => {
     if (sheepTriggerId === 0) return;
-    // 留 180ms 讓結帳頁切換完成，再從頭完整播放小羊跳動＋光暈＋噴射金幣彩帶
     const startTimer = window.setTimeout(() => {
       setVisibleKey(sheepTriggerId);
-    }, 180);
+    }, 150);
     return () => window.clearTimeout(startTimer);
   }, [sheepTriggerId]);
 
   useEffect(() => {
     if (visibleKey === 0) return;
-    const fx = containerRef.current;
-    if (!fx) return;
-
-    fx.querySelectorAll(".sheep-fx-particle").forEach((el) => el.remove());
-
-    const prefersReduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    if (!prefersReduced) {
-      const colors = ["#e0484a", "#ff8f6b", "#4fc3d0"];
-      for (let i = 0; i < 24; i++) {
-        const p = document.createElement("i");
-        const isCoin = i % 2 === 0;
-        const size = 6 + Math.random() * 5;
-        p.className = "sheep-fx-particle";
-        p.style.left = "106px";
-        p.style.top = "165px";
-        p.style.width = `${size}px`;
-        p.style.height = `${isCoin ? size : size * 0.5}px`;
-        if (isCoin) {
-          p.style.borderRadius = "50%";
-          p.style.background = "#f2cf55";
-          p.style.border = "1.5px solid #130f0e";
-          p.style.boxSizing = "border-box";
-        } else {
-          p.style.background = colors[i % 3];
-        }
-        fx.appendChild(p);
-
-        const dx = (Math.random() - 0.5) * 200;
-        const up = 75 + Math.random() * 85;
-        p.animate(
-          [
-            { transform: "translate(0, 0)", easing: "ease-out" },
-            {
-              transform: `translate(${dx * 0.7}px, ${-up}px) rotate(360deg)`,
-              offset: 0.45,
-              easing: "ease-in",
-            },
-            { transform: `translate(${dx}px, 55px) rotate(720deg)` },
-          ],
-          1400 + Math.random() * 500
-        ).onfinish = () => p.remove();
-      }
-    }
-
     const endTimer = window.setTimeout(() => {
       setVisibleKey((cur) => (cur === visibleKey ? 0 : cur));
     }, 4600);
-
     return () => window.clearTimeout(endTimer);
   }, [visibleKey]);
 
@@ -84,25 +63,42 @@ export function SheepCelebration() {
   return (
     <div
       key={visibleKey}
-      ref={containerRef}
       role="status"
       aria-live="polite"
-      className="no-print sheep-fx"
+      className="no-print sheep-fx-wrap"
     >
-      <div className="sheep-fx-stage">
-        <div className="sheep-fx-glow" />
-        <div className="sheep-fx-say">恭喜發財！</div>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/images/sheep-ingot.webp"
-          alt="抱著金元寶的小羊"
-          className="sheep-fx-img"
-        />
-        <p className="sheep-fx-thx">
-          感謝購買
-          <br />
-          請繼續填寫取貨資料
-        </p>
+      <div className="sheep-fx">
+        <div className="sheep-fx-stage">
+          <div className="sheep-fx-glow" />
+          <div className="sheep-fx-say">恭喜發財！</div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/sheep-ingot.webp"
+            alt="抱著金元寶的小羊"
+            className="sheep-fx-img"
+          />
+          <p className="sheep-fx-thx">
+            感謝購買
+            <br />
+            請繼續填寫取貨資料
+          </p>
+        </div>
+
+        {/* 24 顆純 CSS 金幣與彩帶 */}
+        {PARTICLES.map((p) => {
+          const style: CSSProperties & Record<string, string> = {
+            width: `${p.size}px`,
+            height: `${p.isCoin ? p.size : p.size * 0.55}px`,
+            borderRadius: p.isCoin ? "50%" : "1px",
+            background: p.isCoin ? "#f2cf55" : p.color,
+            border: p.isCoin ? "1.5px solid #130f0e" : "none",
+            boxSizing: "border-box",
+            "--dx": `${p.dx}px`,
+            "--up": `${p.up}px`,
+            "--dur": `${p.dur}s`,
+          };
+          return <span key={p.id} className="sheep-fx-particle" style={style} />;
+        })}
       </div>
     </div>
   );

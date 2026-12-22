@@ -185,18 +185,26 @@ textarea::placeholder {
   }
 }
 
-/* 羊羊兜笑了｜結帳祝賀動畫 */
-.sheep-fx {
+/* 羊羊兜笑了｜結帳祝賀動畫（全裝置 iOS Safari / LINE 瀏覽器相容版） */
+.sheep-fx-wrap {
   position: fixed;
-  left: 50%;
-  bottom: max(96px, calc(env(safe-area-inset-bottom) + 72px));
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: max(96px, calc(env(safe-area-inset-bottom) + 76px));
+  pointer-events: none;
+}
+
+.sheep-fx {
+  position: relative;
   width: 220px;
   height: 220px;
-  transform: translateX(-50%);
-  z-index: 80;
   overflow: visible;
   pointer-events: none;
-  animation: sheep-out 4.5s forwards;
+  animation: sheep-out 4.5s ease-out forwards;
+  will-change: opacity;
 }
 
 .sheep-fx-stage {
@@ -212,8 +220,9 @@ textarea::placeholder {
   top: 12px;
   width: 210px;
   height: 200px;
-  background: radial-gradient(closest-side, #fff7b8 0, #ffd24a 45%, #ffd24a00 100%);
-  animation: sheep-glow 0.6s both;
+  background: radial-gradient(closest-side, #fff7b8 0%, #ffd24a 45%, rgba(255, 210, 74, 0) 100%);
+  animation: sheep-glow 0.6s ease-out both;
+  will-change: transform, opacity;
 }
 
 .sheep-fx-say {
@@ -221,7 +230,6 @@ textarea::placeholder {
   z-index: 3;
   top: 4px;
   left: 50%;
-  transform: translateX(-50%) scale(0);
   white-space: nowrap;
   padding: 3px 12px;
   font-size: 20px;
@@ -230,7 +238,8 @@ textarea::placeholder {
   background: #fff;
   border: 3px solid #130f0e;
   border-radius: 20px;
-  animation: sheep-pop 0.5s 0.7s cubic-bezier(0.2, 1.8, 0.4, 1) forwards;
+  animation: sheep-pop 0.5s 0.65s cubic-bezier(0.2, 1.8, 0.4, 1) both;
+  will-change: transform, opacity;
 }
 
 .sheep-fx-img {
@@ -241,7 +250,8 @@ textarea::placeholder {
   width: 120px;
   height: auto;
   transform-origin: 50% 100%;
-  animation: sheep-jump 1s both;
+  animation: sheep-jump 1s ease-out both;
+  will-change: transform;
 }
 
 .sheep-fx-thx {
@@ -265,57 +275,80 @@ textarea::placeholder {
 .sheep-fx-particle {
   position: absolute;
   z-index: 2;
+  left: 106px;
+  top: 162px;
   pointer-events: none;
+  animation: sheep-confetti var(--dur, 1.6s) ease-out forwards;
+  will-change: transform, opacity;
 }
 
 @keyframes sheep-jump {
   0% {
-    transform: translateY(180px) scale(0.5);
+    transform: translate3d(0, 180px, 0) scale(0.5);
   }
   45% {
-    transform: translateY(-14px) scale(0.92, 1.1);
+    transform: translate3d(0, -14px, 0) scale(0.92, 1.1);
   }
   68% {
-    transform: translateY(0) scale(1.12, 0.86);
+    transform: translate3d(0, 0, 0) scale(1.12, 0.86);
   }
   84% {
-    transform: translateY(-5px) scale(0.97, 1.03);
+    transform: translate3d(0, -5px, 0) scale(0.97, 1.03);
   }
   100% {
-    transform: none;
+    transform: translate3d(0, 0, 0) scale(1, 1);
   }
 }
 
 @keyframes sheep-glow {
-  from {
+  0% {
     opacity: 0;
     transform: scale(0.3);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
   }
 }
 
 @keyframes sheep-pop {
-  to {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) scale(0);
+  }
+  100% {
+    opacity: 1;
     transform: translateX(-50%) scale(1);
   }
 }
 
-@keyframes sheep-out {
-  88% {
+@keyframes sheep-confetti {
+  0% {
     opacity: 1;
-    visibility: visible;
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  45% {
+    opacity: 1;
+    transform: translate3d(calc(var(--dx, 0px) * 0.7), calc(var(--up, 110px) * -1), 0) rotate(360deg);
+  }
+  85% {
+    opacity: 1;
   }
   100% {
     opacity: 0;
-    visibility: hidden;
+    transform: translate3d(var(--dx, 0px), 55px, 0) rotate(720deg);
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .sheep-fx-glow,
-  .sheep-fx-img,
-  .sheep-fx-say {
-    animation-duration: 0.01s;
-    animation-delay: 0s;
+@keyframes sheep-out {
+  0% {
+    opacity: 1;
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
   }
 }
 
