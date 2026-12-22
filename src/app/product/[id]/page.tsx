@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
 import { BRAND } from "@/lib/constants";
@@ -15,6 +14,7 @@ import {
 import { IconArrowRight } from "@/components/Icons";
 import { CopyShareButton } from "@/components/CopyShareButton";
 import { AddToBagControl } from "@/components/AddToBagControl";
+import { ProductImageGallery } from "@/components/ProductImageGallery";
 import { SmilingLoader } from "@/components/SmilingLoader";
 
 type PageProps = {
@@ -141,44 +141,9 @@ async function ProductDetailContent({ params }: PageProps) {
       </nav>
 
       <div className="grid grid-cols-1 gap-10 md:grid-cols-12">
-        {/* 左側：多圖畫廊區 */}
-        <div className="md:col-span-6 space-y-4">
-          {product.images.length > 0 ? (
-            <>
-              <div className="relative aspect-square w-full overflow-hidden border border-[var(--line-soft)] bg-[var(--bg-band)]/50">
-                <Image
-                  src={product.images[0]}
-                  alt={product.title}
-                  fill
-                  sizes="(max-width: 768px) 100vw, 50vw"
-                  className="object-cover"
-                  priority
-                />
-              </div>
-              {product.images.length > 1 && (
-                <div className="grid grid-cols-3 gap-3">
-                  {product.images.slice(1).map((imgUrl, idx) => (
-                    <div
-                      key={imgUrl}
-                      className="relative aspect-square overflow-hidden border border-[var(--line-soft)] bg-[var(--bg-band)]/50"
-                    >
-                      <Image
-                        src={imgUrl}
-                        alt={`${product.title} 細節圖 ${idx + 2}`}
-                        fill
-                        sizes="(max-width: 768px) 33vw, 180px"
-                        className="object-cover"
-                      />
-                    </div>
-                  ))}
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="flex aspect-square items-center justify-center border border-[var(--line-soft)] bg-[var(--bg-band)]/60 p-8 text-center text-xs text-[var(--ink-muted)]">
-              尚無商品實拍圖
-            </div>
-          )}
+        {/* 左側：可點擊切換與放大看細節的多圖畫廊 */}
+        <div className="md:col-span-6">
+          <ProductImageGallery images={product.images} title={product.title} />
         </div>
 
         {/* 右側：商品資訊、預購期、保養方式與分享按鈕 */}
