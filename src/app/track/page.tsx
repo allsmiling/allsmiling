@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { BRAND } from "@/lib/constants";
-import { IconLock } from "@/components/Icons";
+import { IconEye, IconEyeOff, IconLock } from "@/components/Icons";
 
 interface TrackedOrder {
   orderNo: string;
@@ -37,9 +37,17 @@ function formatDate(iso: string): string {
   return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+function maskPhone(phone: string): string {
+  if (phone.length < 7) return "＊＊＊＊";
+  return `${phone.slice(0, 4)}-***-${phone.slice(-3)}`;
+}
+
 export default function TrackOrderPage() {
   const [customerName, setCustomerName] = useState("");
   const [phone, setPhone] = useState("");
+  const [verifiedName, setVerifiedName] = useState("");
+  const [verifiedPhone, setVerifiedPhone] = useState("");
+  const [revealPii, setRevealPii] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [results, setResults] = useState<TrackedOrder[]>([]);
@@ -48,6 +56,7 @@ export default function TrackOrderPage() {
     e.preventDefault();
     setErrorMsg(null);
     setResults([]);
+    setRevealPii(false);
 
     const cleanName = customerName.normalize("NFKC").trim();
     const halfPhone = phone.normalize("NFKC").replace(/\D/g, "");
@@ -80,6 +89,8 @@ export default function TrackOrderPage() {
         return;
       }
 
+      setVerifiedName(cleanName);
+      setVerifiedPhone(cleanPhone);
       setResults(data.orders);
     } catch {
       setErrorMsg("查詢失敗，請檢查網路連線後重試。");
@@ -157,8 +168,28 @@ export default function TrackOrderPage() {
 
         {results.length > 0 && (
           <div className="space-y-4">
-            <div className="text-xs font-bold text-[var(--ink-main)]">
-              共找到 {results.length} 筆訂單紀錄（由新到舊）
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-bold text-[var(--ink-main)]">
+                共找到 {results.length} 筆訂單紀錄（由新到舊）
+              </div>
+              <button
+                type="button"
+                onClick={() => setRevealPii((prev) => !prev)}
+                aria-pressed={revealPii}
+                className="inline-flex min-h-[34px] items-center gap-1.5 border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-3 py-1 text-xs text-[var(--ink-main)] hover:border-[var(--ink-main)] cursor-pointer"
+              >
+                {revealPii ? (
+                  <>
+                    <IconEyeOff className="h-4 w-4" />
+                    <span>隱藏個資</span>
+                  </>
+                ) : (
+                  <>
+                    <IconEye className="h-4 w-4" />
+                    <span>顯示完整個資</span>
+                  </>
+                )}
+              </button>
             </div>
 
             {results.map((order) => (
@@ -183,7 +214,15 @@ export default function TrackOrderPage() {
                 <dl className="space-y-2 text-xs">
                   <div className="flex justify-between">
                     <dt className="text-[var(--ink-muted)]">訂購人</dt>
-                    <dd className="text-[var(--ink-main)]">{order.maskedName}</dd>
+                    <dd className="text-[var(--ink-main)]">
+                      {revealPii ? verifiedName : order.maskedName}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between">
+                    <dt className="text-[var(--ink-muted)]">聯絡手機</dt>
+                    <dd className="font-mono text-[var(--ink-main)]">
+                      {revealPii ? verifiedPhone : maskPhone(verifiedPhone)}
+                    </dd>
                   </div>
                   <div className="flex justify-between">
                     <dt className="text-[var(--ink-muted)]">取貨方式</dt>

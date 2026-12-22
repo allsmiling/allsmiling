@@ -79,6 +79,26 @@ export function IconLock(props: IconProps) {
   );
 }
 
+export function IconEye(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>
+      <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
+export function IconEyeOff(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>
+      <path d="M10.58 10.58a2 2 0 1 0 2.83 2.83" />
+      <path d="M16.68 16.67A9.72 9.72 0 0 1 12 18c-6.5 0-10-6-10-6a18.5 18.5 0 0 1 5.06-4.94" />
+      <path d="M9.88 5.24A9.87 9.87 0 0 1 12 6c6.5 0 10 6 10 6a18.6 18.6 0 0 1-2.16 2.84" />
+      <path d="M3 3l18 18" />
+    </svg>
+  );
+}
+
 export function IconLine(props: IconProps) {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" {...props}>
