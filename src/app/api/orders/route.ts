@@ -184,6 +184,22 @@ export async function POST(request: Request) {
   ) {
     return NextResponse.json({ ok: false, error: "請選擇有效的取貨方式。" }, { status: 400 });
   }
+
+  // 檢查商店目前開放的取貨方式（後台可隨時開關）
+  const { data: shippingSetting } = await supabase
+    .from("store_settings")
+    .select("enabled_shipping_methods")
+    .eq("id", 1)
+    .maybeSingle();
+  const enabledList = Array.isArray(shippingSetting?.enabled_shipping_methods)
+    ? (shippingSetting.enabled_shipping_methods as string[])
+    : null;
+  if (enabledList && enabledList.length > 0 && !enabledList.includes(shippingMethod)) {
+    return NextResponse.json(
+      { ok: false, error: "本次開賣目前未開放此取貨方式，請重新整理頁面後選擇開放的取貨方式。" },
+      { status: 400 }
+    );
+  }
   if (!paymentMethod || !VALID_PAYMENTS_BY_SHIPPING[shippingMethod].includes(paymentMethod)) {
     return NextResponse.json({ ok: false, error: "取貨與付款方式組合不正確。" }, { status: 400 });
   }

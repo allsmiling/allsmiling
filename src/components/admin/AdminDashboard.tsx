@@ -8,11 +8,13 @@ import {
   CAMPAIGN_STATUS_LABELS,
   DEFAULT_CATEGORIES,
   getCategoryLabel,
+  SHIPPING_METHOD_LABELS,
   STATUS_LABELS,
   type CampaignRow,
   type ProductCategory,
   type ProductRow,
   type ProductStatus,
+  type ShippingMethod,
   type StoreSettingsRow,
 } from "@/types/shop";
 import { uploadProductImage } from "@/lib/imageUpload";
@@ -105,6 +107,11 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
   const [fee711Draft, setFee711Draft] = useState("38");
   const [feeFamiDraft, setFeeFamiDraft] = useState("39");
   const [feePostDraft, setFeePostDraft] = useState("80");
+  const [enabledShippingDraft, setEnabledShippingDraft] = useState<ShippingMethod[]>([
+    "711_myship",
+    "fami_good",
+    "post",
+  ]);
 
   const [pwOpen, setPwOpen] = useState(false);
   const [newPassword, setNewPassword] = useState("");
@@ -145,6 +152,11 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
       setFee711Draft(String(s.shipping_fee_711 ?? 38));
       setFeeFamiDraft(String(s.shipping_fee_fami ?? 39));
       setFeePostDraft(String(s.shipping_fee_post ?? 80));
+      setEnabledShippingDraft(
+        Array.isArray(s.enabled_shipping_methods) && s.enabled_shipping_methods.length > 0
+          ? s.enabled_shipping_methods
+          : ["711_myship", "fami_good", "post"]
+      );
     }
     setLoading(false);
   }, [supabase, showToast]);
@@ -197,8 +209,26 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
     showToast("已更新暫停接單公告文字");
   }
 
+  function toggleShippingMethodDraft(method: ShippingMethod) {
+    setEnabledShippingDraft((prev) => {
+      if (prev.includes(method)) {
+        if (prev.length <= 1) {
+          showToast("至少必須保留一種取貨方式");
+          return prev;
+        }
+        return prev.filter((m) => m !== method);
+      }
+      const order: ShippingMethod[] = ["711_myship", "fami_good", "post"];
+      return order.filter((m) => prev.includes(m) || m === method);
+    });
+  }
+
   async function saveShippingSettings() {
     if (!settings) return;
+    if (enabledShippingDraft.length === 0) {
+      showToast("請至少勾選一種取貨方式");
+      return;
+    }
     const freeThreshold = Math.max(0, Number.parseInt(freeThresholdDraft, 10) || 0);
     const fee711 = Math.max(0, Number.parseInt(fee711Draft, 10) || 0);
     const feeFami = Math.max(0, Number.parseInt(feeFamiDraft, 10) || 0);
@@ -211,6 +241,7 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
         shipping_fee_711: fee711,
         shipping_fee_fami: feeFami,
         shipping_fee_post: feePost,
+        enabled_shipping_methods: enabledShippingDraft,
       })
       .eq("id", 1);
 
@@ -225,14 +256,11 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
       shipping_fee_711: fee711,
       shipping_fee_fami: feeFami,
       shipping_fee_post: feePost,
+      enabled_shipping_methods: enabledShippingDraft,
     });
     setShippingEditorOpen(false);
     showToast(
-      freeThreshold === 0
-        ? "已更新為「全館免運」活動！"
-        : freeThreshold >= 999999
-          ? "已更新為「暫無滿額免運活動」"
-          : `已更新滿額免運門檻為 NT$ ${freeThreshold.toLocaleString("zh-TW")}`
+      `已更新取貨方式（${enabledShippingDraft.map((m) => SHIPPING_METHOD_LABELS[m]).join("／")}）與運費設定`
     );
   }
 
@@ -661,7 +689,14 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
                           : `滿 NT$ ${settings.free_shipping_threshold.toLocaleString("zh-TW")} 免運`}
                     </strong>
                     <span className="ml-2 text-[var(--ink-muted)]">
-                      （7-11 ${settings.shipping_fee_711}／全家 ${settings.shipping_fee_fami}／郵寄 ${settings.shipping_fee_post}）
+                      （開放：
+                      {(settings.enabled_shipping_methods && settings.enabled_shipping_methods.length > 0
+                        ? settings.enabled_shipping_methods
+                        : (["711_myship", "fami_good", "post"] as ShippingMethod[])
+                      )
+                        .map((m) => SHIPPING_METHOD_LABELS[m])
+                        .join("、")}
+                      ）
                     </span>
                   </div>
                   <button
@@ -675,6 +710,29 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
 
                 {shippingEditorOpen && (
                   <div className="mt-3 space-y-3 border border-[var(--line-soft)] bg-[var(--bg-canvas)] p-3.5 text-xs">
+                    <div className="space-y-1.5 border-b border-[var(--line-soft)] pb-3">
+                      <div className="font-bold text-[var(--ink-main)]">
+                        開放取貨方式（可依每次開賣隨時開關，至少保留 1 種）
+                      </div>
+                      <div className="flex flex-wrap gap-3 pt-1">
+                        {(["711_myship", "fami_good", "post"] as ShippingMethod[]).map((method) => (
+                          <label
+                            key={method}
+                            className="inline-flex min-h-[36px] items-center gap-2 border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-1.5 cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={enabledShippingDraft.includes(method)}
+                              onChange={() => toggleShippingMethodDraft(method)}
+                            />
+                            <span className="text-[var(--ink-main)]">
+                              {SHIPPING_METHOD_LABELS[method]}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+
                     <div className="flex flex-wrap gap-1.5">
                       <span className="text-[var(--ink-muted)] self-center mr-1">活動快選：</span>
                       {[

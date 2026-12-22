@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { ProductStatus } from "@/types/shop";
+import type { ProductStatus, ShippingMethod } from "@/types/shop";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
 export interface ShippingConfig {
@@ -17,13 +17,17 @@ export interface ShippingConfig {
   fee711: number;
   feeFami: number;
   feePost: number;
+  enabledShippingMethods: ShippingMethod[];
 }
+
+const ALL_SHIPPING_METHODS: ShippingMethod[] = ["711_myship", "fami_good", "post"];
 
 const DEFAULT_SHIPPING_CONFIG: ShippingConfig = {
   freeShippingThreshold: 1500,
   fee711: 38,
   feeFami: 39,
   feePost: 80,
+  enabledShippingMethods: ALL_SHIPPING_METHODS,
 };
 
 export interface CartItem {
@@ -76,11 +80,18 @@ export function CartProvider({ children }: { children: ReactNode }) {
     if (!supabase) return;
     void supabase
       .from("store_settings")
-      .select("free_shipping_threshold, shipping_fee_711, shipping_fee_fami, shipping_fee_post")
+      .select(
+        "free_shipping_threshold, shipping_fee_711, shipping_fee_fami, shipping_fee_post, enabled_shipping_methods"
+      )
       .eq("id", 1)
       .maybeSingle()
       .then(({ data }) => {
         if (!data) return;
+        const rawMethods = Array.isArray(data.enabled_shipping_methods)
+          ? (data.enabled_shipping_methods.filter((m): m is ShippingMethod =>
+              ALL_SHIPPING_METHODS.includes(m as ShippingMethod)
+            ) as ShippingMethod[])
+          : ALL_SHIPPING_METHODS;
         setShippingConfig({
           freeShippingThreshold:
             typeof data.free_shipping_threshold === "number"
@@ -89,6 +100,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
           fee711: typeof data.shipping_fee_711 === "number" ? data.shipping_fee_711 : 38,
           feeFami: typeof data.shipping_fee_fami === "number" ? data.shipping_fee_fami : 39,
           feePost: typeof data.shipping_fee_post === "number" ? data.shipping_fee_post : 80,
+          enabledShippingMethods:
+            rawMethods.length > 0 ? rawMethods : ALL_SHIPPING_METHODS,
         });
       });
   }, []);

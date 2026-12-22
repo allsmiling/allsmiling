@@ -42,6 +42,10 @@ export default function CheckoutPage() {
     post: shippingConfig.feePost,
   };
   const freeShippingThreshold = shippingConfig.freeShippingThreshold;
+  const enabledShippingMethods =
+    shippingConfig.enabledShippingMethods.length > 0
+      ? shippingConfig.enabledShippingMethods
+      : (["711_myship", "fami_good", "post"] as ShippingMethod[]);
 
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -74,6 +78,13 @@ export default function CheckoutPage() {
   const hasMixedOrder = hasInStock && hasPreorder;
   const activeCampaignItem = items.find((i) => Boolean(i.campaignId));
   const isCampaignBatch = Boolean(activeCampaignItem);
+
+  // 若目前選取的取貨方式已被後台關閉，自動切回第一個開放的取貨方式
+  useEffect(() => {
+    if (!enabledShippingMethods.includes(shippingMethod)) {
+      setShippingMethod(enabledShippingMethods[0]);
+    }
+  }, [enabledShippingMethods, shippingMethod]);
 
   // 手機送出訂單後強制捲回最頂端，立即呈現訂單完成資訊（避免停在頁尾）
   useEffect(() => {
@@ -482,7 +493,7 @@ export default function CheckoutPage() {
               02 / 取貨方式
             </h2>
             <div className="space-y-2.5 text-xs">
-              {(["711_myship", "fami_good", "post"] as ShippingMethod[]).map((m) => (
+              {enabledShippingMethods.map((m) => (
                 <label
                   key={m}
                   className={`flex items-center justify-between border p-3.5 cursor-pointer transition ${
@@ -509,6 +520,11 @@ export default function CheckoutPage() {
                   </span>
                 </label>
               ))}
+              {enabledShippingMethods.length === 1 && (
+                <p className="pt-1 text-[11px] text-[var(--ink-muted)]">
+                  本次開賣僅開放「{SHIPPING_LABELS[enabledShippingMethods[0]]}」取貨。
+                </p>
+              )}
             </div>
 
             {shippingMethod === "post" && (

@@ -6,9 +6,11 @@ import { getSupabasePublicServerClient } from "@/lib/supabase/server";
 import {
   CAMPAIGN_STATUS_LABELS,
   getCategoryLabel,
+  SHIPPING_METHOD_LABELS,
   STATUS_LABELS,
   type CampaignRow,
   type ProductRow,
+  type ShippingMethod,
   type StoreSettingsRow,
 } from "@/types/shop";
 import { IconArrowRight } from "@/components/Icons";
@@ -229,7 +231,14 @@ async function ProductDetailContent({ params }: PageProps) {
             </div>
             <div className="flex justify-between border-b border-[var(--line-soft)]/70 pb-2.5">
               <dt className="text-[var(--ink-muted)]">取貨方式</dt>
-              <dd className="text-[var(--ink-main)]">7-11 賣貨便／全家好賣+／郵寄</dd>
+              <dd className="text-[var(--ink-main)]">
+                {storeSettings?.enabled_shipping_methods &&
+                storeSettings.enabled_shipping_methods.length > 0
+                  ? storeSettings.enabled_shipping_methods
+                      .map((m) => SHIPPING_METHOD_LABELS[m as ShippingMethod] ?? m)
+                      .join("／")
+                  : "7-11 賣貨便／全家好賣+／郵寄"}
+              </dd>
             </div>
           </dl>
 

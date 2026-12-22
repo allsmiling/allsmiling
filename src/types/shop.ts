@@ -68,6 +68,7 @@ export interface StoreSettingsRow {
   shipping_fee_post: number;
   free_shipping_threshold: number;
   custom_categories?: string[];
+  enabled_shipping_methods?: ShippingMethod[];
   updated_at: string;
 }
 
