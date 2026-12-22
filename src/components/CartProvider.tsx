@@ -32,12 +32,20 @@ export interface CartItem {
   title: string;
   price: number;
   maxStock: number;
+  maxQtyPerOrder?: number | null;
   status: Extract<ProductStatus, "in_stock" | "preorder">;
   image: string | null;
   campaignId?: string | null;
   campaignName?: string | null;
   quantity: number;
   customNote: string;
+}
+
+function getEffectiveCap(maxStock: number, maxQtyPerOrder?: number | null): number {
+  if (typeof maxQtyPerOrder === "number" && maxQtyPerOrder > 0) {
+    return Math.min(maxStock, maxQtyPerOrder);
+  }
+  return maxStock;
 }
 
 interface CartContextValue {
@@ -123,20 +131,24 @@ export function CartProvider({ children }: { children: ReactNode }) {
         const idx = prev.findIndex(
           (i) => i.productId === incoming.productId && i.customNote === normalizedNote
         );
+        const cap = getEffectiveCap(incoming.maxStock, incoming.maxQtyPerOrder);
         if (idx >= 0) {
           const updated = [...prev];
-          const nextQty = Math.min(
-            incoming.maxStock,
-            updated[idx].quantity + Math.max(1, qty)
-          );
-          updated[idx] = { ...updated[idx], quantity: nextQty, maxStock: incoming.maxStock };
+          const nextQty = Math.min(cap, updated[idx].quantity + Math.max(1, qty));
+          updated[idx] = {
+            ...updated[idx],
+            quantity: nextQty,
+            maxStock: incoming.maxStock,
+            maxQtyPerOrder: incoming.maxQtyPerOrder ?? null,
+          };
           return updated;
         }
         return [
           ...prev,
           {
             ...incoming,
-            quantity: Math.min(incoming.maxStock, Math.max(1, qty)),
+            maxQtyPerOrder: incoming.maxQtyPerOrder ?? null,
+            quantity: Math.min(cap, Math.max(1, qty)),
             customNote: normalizedNote,
           },
         ];
@@ -154,7 +166,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
             if (item.productId !== productId || item.customNote !== customNote) {
               return item;
             }
-            const nextQty = Math.min(item.maxStock, quantity);
+            const cap = getEffectiveCap(item.maxStock, item.maxQtyPerOrder);
+            const nextQty = Math.min(cap, quantity);
             return { ...item, quantity: nextQty };
           })
           .filter((item) => item.quantity > 0)

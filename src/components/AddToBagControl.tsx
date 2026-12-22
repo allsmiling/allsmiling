@@ -19,6 +19,10 @@ export function AddToBagControl({
   const [customNote, setCustomNote] = useState("");
 
   const isCampaignClosed = Boolean(campaign && campaign.status !== "open");
+  const maxAllowed =
+    product.max_qty_per_order && product.max_qty_per_order > 0
+      ? Math.min(product.stock, product.max_qty_per_order)
+      : product.stock;
   const isBuyable =
     !storePaused &&
     !isCampaignClosed &&
@@ -35,12 +39,13 @@ export function AddToBagControl({
         title: product.title,
         price: product.price,
         maxStock: product.stock,
+        maxQtyPerOrder: product.max_qty_per_order ?? null,
         status: product.status,
         image: product.images[0] ?? null,
         campaignId: campaign?.id ?? product.campaign_id ?? null,
         campaignName: campaign?.name ?? null,
       },
-      qty,
+      Math.min(qty, maxAllowed),
       customNote
     );
   }
@@ -91,6 +96,13 @@ export function AddToBagControl({
         </div>
       )}
 
+      {product.max_qty_per_order && product.max_qty_per_order > 0 && (
+        <div className="border border-[var(--accent-cny)]/35 bg-[#FAF1F0] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--accent-cny)]">
+          每筆訂單限購 <strong>{product.max_qty_per_order}</strong> 個；如需購買{" "}
+          {product.max_qty_per_order + 1} 個以上，請分開下單。
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-3">
         <div className="inline-flex items-center border border-[var(--line-soft)] bg-[var(--bg-surface)]">
           <button
@@ -107,8 +119,8 @@ export function AddToBagControl({
           <button
             type="button"
             aria-label="增加數量"
-            onClick={() => setQty((prev) => Math.min(product.stock, prev + 1))}
-            disabled={qty >= product.stock}
+            onClick={() => setQty((prev) => Math.min(maxAllowed, prev + 1))}
+            disabled={qty >= maxAllowed}
             className="px-3.5 py-2.5 text-sm text-[var(--ink-main)] hover:bg-[var(--bg-band)] disabled:opacity-40 cursor-pointer"
           >
             ＋

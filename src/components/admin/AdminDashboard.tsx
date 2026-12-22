@@ -38,6 +38,8 @@ interface ProductFormState {
   campaign_id: string;
   status: ProductStatus;
   price: string;
+  original_price: string;
+  max_qty_per_order: string;
   stock: string;
   is_featured: boolean;
   allow_custom_note: boolean;
@@ -58,6 +60,8 @@ const EMPTY_FORM: ProductFormState = {
   campaign_id: "",
   status: "draft",
   price: "100",
+  original_price: "",
+  max_qty_per_order: "",
   stock: "10",
   is_featured: false,
   allow_custom_note: false,
@@ -286,6 +290,14 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
       campaign_id: p.campaign_id ?? "",
       status: p.status,
       price: String(p.price),
+      original_price:
+        typeof p.original_price === "number" && p.original_price > 0
+          ? String(p.original_price)
+          : "",
+      max_qty_per_order:
+        typeof p.max_qty_per_order === "number" && p.max_qty_per_order > 0
+          ? String(p.max_qty_per_order)
+          : "",
       stock: String(p.stock),
       is_featured: p.is_featured,
       allow_custom_note: p.allow_custom_note,
@@ -337,6 +349,20 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
     }
 
     const priceNum = Math.max(0, Number.parseInt(form.price, 10) || 0);
+    const originalPriceParsed = form.original_price.trim()
+      ? Number.parseInt(form.original_price.trim(), 10)
+      : null;
+    const originalPriceNum =
+      originalPriceParsed !== null && Number.isFinite(originalPriceParsed) && originalPriceParsed > 0
+        ? originalPriceParsed
+        : null;
+    const maxQtyParsed = form.max_qty_per_order.trim()
+      ? Number.parseInt(form.max_qty_per_order.trim(), 10)
+      : null;
+    const maxQtyNum =
+      maxQtyParsed !== null && Number.isFinite(maxQtyParsed) && maxQtyParsed >= 1
+        ? maxQtyParsed
+        : null;
     const stockNum = Math.max(0, Number.parseInt(form.stock, 10) || 0);
     const slug = form.slug.trim() || generateSlug(title);
 
@@ -354,6 +380,8 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
       campaign_id: form.campaign_id || null,
       status: form.status,
       price: priceNum,
+      original_price: originalPriceNum,
+      max_qty_per_order: maxQtyNum,
       stock: stockNum,
       is_featured: form.is_featured,
       allow_custom_note: form.allow_custom_note,
@@ -430,6 +458,8 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
       category: p.category,
       status: "draft",
       price: p.price,
+      original_price: p.original_price ?? null,
+      max_qty_per_order: p.max_qty_per_order ?? null,
       stock: p.stock,
       is_featured: false,
       allow_custom_note: p.allow_custom_note,
@@ -879,10 +909,22 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
                         {p.title}
                       </h3>
 
-                      <div className="flex items-center justify-between pt-1">
-                        <span className="text-xs font-medium text-[var(--ink-main)]">
-                          NT$ {p.price.toLocaleString("zh-TW")}
-                        </span>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <div className="flex flex-wrap items-baseline gap-1.5 text-xs">
+                          <span className="font-medium text-[var(--ink-main)]">
+                            NT$ {p.price.toLocaleString("zh-TW")}
+                          </span>
+                          {p.original_price && p.original_price > p.price && (
+                            <span className="text-[11px] text-[var(--ink-muted)] line-through">
+                              NT$ {p.original_price.toLocaleString("zh-TW")}
+                            </span>
+                          )}
+                          {p.max_qty_per_order && p.max_qty_per_order > 0 && (
+                            <span className="border border-[var(--accent-cny)]/40 bg-[#FAF1F0] px-1.5 py-0.5 text-[10px] text-[var(--accent-cny)]">
+                              限購 {p.max_qty_per_order}
+                            </span>
+                          )}
+                        </div>
 
                         {/* 單手快速調庫存 − / ＋ */}
                         <div className="inline-flex items-center border border-[var(--line-soft)] bg-[var(--bg-canvas)] text-xs">
@@ -1157,13 +1199,27 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
               </div>
 
               <div className="space-y-1">
-                <label className="block text-xs text-[var(--ink-main)]">售價（NT$）*</label>
+                <label className="block text-xs text-[var(--ink-main)]">售價／首賣價（NT$）*</label>
                 <input
                   type="number"
                   min={0}
                   required
                   value={form.price}
                   onChange={(e) => setForm({ ...form, price: e.target.value })}
+                  className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2 text-sm outline-none"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs text-[var(--ink-main)]">
+                  定價／原價（選填，填了會顯示刪除線）
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={form.original_price}
+                  onChange={(e) => setForm({ ...form, original_price: e.target.value })}
+                  placeholder="例：499（留空不顯示）"
                   className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2 text-sm outline-none"
                 />
               </div>
@@ -1176,6 +1232,20 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
                   required
                   value={form.stock}
                   onChange={(e) => setForm({ ...form, stock: e.target.value })}
+                  className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2 text-sm outline-none"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs text-[var(--ink-main)]">
+                  單筆限購數量（選填，例：地墊填 1）
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  value={form.max_qty_per_order}
+                  onChange={(e) => setForm({ ...form, max_qty_per_order: e.target.value })}
+                  placeholder="留空不特別限制"
                   className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2 text-sm outline-none"
                 />
               </div>

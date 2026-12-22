@@ -103,6 +103,16 @@ function mapRpcError(message: string): { status: number; error: string } {
   if (message === "PRODUCT_UNAVAILABLE") {
     return { status: 400, error: "提籃中有商品已下架或售罄，請重新確認。" };
   }
+  if (message.startsWith("PRODUCT_MAX_QTY:")) {
+    const payload = message.slice("PRODUCT_MAX_QTY:".length);
+    const sep = payload.lastIndexOf(":");
+    const title = sep > 0 ? payload.slice(0, sep) : "此商品";
+    const limit = sep > 0 ? payload.slice(sep + 1) : "1";
+    return {
+      status: 400,
+      error: `「${title}」每筆訂單限購 ${limit} 個，如需多個請分開下單。`,
+    };
+  }
   if (message.startsWith("MAX_ITEM_QTY:")) {
     const cap = message.slice("MAX_ITEM_QTY:".length);
     return { status: 400, error: `單項商品單筆最多限購 ${cap} 件。` };

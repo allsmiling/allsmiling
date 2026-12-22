@@ -207,8 +207,21 @@ async function ProductDetailContent({ params }: PageProps) {
             {product.subtitle && (
               <p className="text-xs text-[var(--ink-muted)]">{product.subtitle}</p>
             )}
-            <div className="pt-2 font-editorial text-xl tracking-[0.06em] text-[var(--ink-main)]">
-              NT$ {product.price.toLocaleString("zh-TW")}
+            <div className="flex flex-wrap items-baseline gap-2.5 pt-2">
+              {product.original_price && product.original_price > product.price ? (
+                <>
+                  <span className="font-editorial text-2xl font-bold tracking-[0.06em] text-[var(--accent-cny)]">
+                    NT$ {product.price.toLocaleString("zh-TW")}
+                  </span>
+                  <span className="text-sm text-[var(--ink-muted)] line-through">
+                    定價 NT$ {product.original_price.toLocaleString("zh-TW")}
+                  </span>
+                </>
+              ) : (
+                <span className="font-editorial text-xl tracking-[0.06em] text-[var(--ink-main)]">
+                  NT$ {product.price.toLocaleString("zh-TW")}
+                </span>
+              )}
             </div>
           </div>
 
@@ -225,6 +238,14 @@ async function ProductDetailContent({ params }: PageProps) {
                 {isSoldOut ? "已售罄" : `剩餘 ${product.stock} 件`}
               </dd>
             </div>
+            {product.max_qty_per_order && product.max_qty_per_order > 0 && (
+              <div className="flex justify-between gap-4 border-b border-[var(--line-soft)]/70 pb-2.5">
+                <dt className="shrink-0 text-[var(--ink-muted)]">購買限制</dt>
+                <dd className="text-right font-medium text-[var(--accent-cny)]">
+                  每筆限購 {product.max_qty_per_order} 個（如需多個請分開下單）
+                </dd>
+              </div>
+            )}
             {product.estimated_ship_window && (
               <div className="flex justify-between border-b border-[var(--line-soft)]/70 pb-2.5">
                 <dt className="text-[var(--ink-muted)]">預計出貨</dt>

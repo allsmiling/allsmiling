@@ -51,8 +51,21 @@ async function FeaturedProductsRow() {
             <h3 className="font-editorial text-sm tracking-[0.06em] text-[var(--ink-main)] group-hover:text-[var(--accent-camel)] transition-colors">
               {item.title}
             </h3>
-            <div className="text-xs text-[var(--ink-main)]">
-              NT$ {item.price.toLocaleString("zh-TW")}
+            <div className="flex flex-wrap items-baseline gap-1.5 text-xs">
+              {item.original_price && item.original_price > item.price ? (
+                <>
+                  <span className="font-bold text-[var(--accent-cny)]">
+                    NT$ {item.price.toLocaleString("zh-TW")}
+                  </span>
+                  <span className="text-[11px] text-[var(--ink-muted)] line-through">
+                    NT$ {item.original_price.toLocaleString("zh-TW")}
+                  </span>
+                </>
+              ) : (
+                <span className="text-[var(--ink-main)]">
+                  NT$ {item.price.toLocaleString("zh-TW")}
+                </span>
+              )}
             </div>
           </div>
         </Link>

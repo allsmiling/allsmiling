@@ -58,6 +58,7 @@ export function ShopQuickAddButton({
             title: product.title,
             price: product.price,
             maxStock: product.stock,
+            maxQtyPerOrder: product.max_qty_per_order ?? null,
             status: product.status,
             image: product.images[0] ?? null,
             campaignId: campaign?.id ?? product.campaign_id ?? null,

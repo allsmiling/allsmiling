@@ -128,6 +128,12 @@ export function CartDrawer() {
                       </div>
                     )}
 
+                    {item.maxQtyPerOrder && item.maxQtyPerOrder > 0 && (
+                      <div className="text-[11px] font-medium text-[var(--accent-cny)]">
+                        單筆限購 {item.maxQtyPerOrder} 個（如需多個請分開下單）
+                      </div>
+                    )}
+
                     <div className="flex items-center justify-between pt-1">
                       <div className="inline-flex items-center border border-[var(--line-soft)] bg-[var(--bg-surface)] text-xs">
                         <button
@@ -149,7 +155,12 @@ export function CartDrawer() {
                           onClick={() =>
                             updateQuantity(item.productId, item.customNote, item.quantity + 1)
                           }
-                          disabled={item.quantity >= item.maxStock}
+                          disabled={
+                            item.quantity >=
+                            (item.maxQtyPerOrder && item.maxQtyPerOrder > 0
+                              ? Math.min(item.maxStock, item.maxQtyPerOrder)
+                              : item.maxStock)
+                          }
                           className="min-h-[38px] min-w-[38px] px-2.5 py-1.5 text-[var(--ink-main)] hover:bg-[var(--bg-band)] disabled:opacity-40 cursor-pointer"
                         >
                           ＋

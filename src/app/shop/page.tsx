@@ -266,6 +266,11 @@ async function ShopCatalog({
                           {itemCampaign.status === "open" ? "檔期可累單" : "檔期已截單"}
                         </span>
                       )}
+                      {item.max_qty_per_order && item.max_qty_per_order > 0 && !isSoldOut && (
+                        <span className="border border-[var(--accent-cny)]/40 bg-[#FAF1F0] px-2 py-0.5 text-[10px] tracking-[0.06em] text-[var(--accent-cny)]">
+                          單筆限購 {item.max_qty_per_order}
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -288,10 +293,23 @@ async function ShopCatalog({
                         ))}
                       </div>
                     )}
-                    <div className="flex items-baseline justify-between pt-0.5">
-                      <span className="text-xs tracking-[0.08em] text-[var(--ink-main)]">
-                        NT$ {item.price.toLocaleString("zh-TW")}
-                      </span>
+                    <div className="flex flex-wrap items-baseline justify-between gap-1 pt-0.5">
+                      <div className="flex flex-wrap items-baseline gap-1.5">
+                        {item.original_price && item.original_price > item.price ? (
+                          <>
+                            <span className="text-xs font-bold tracking-[0.06em] text-[var(--accent-cny)]">
+                              NT$ {item.price.toLocaleString("zh-TW")}
+                            </span>
+                            <span className="text-[11px] text-[var(--ink-muted)] line-through">
+                              NT$ {item.original_price.toLocaleString("zh-TW")}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-xs tracking-[0.08em] text-[var(--ink-main)]">
+                            NT$ {item.price.toLocaleString("zh-TW")}
+                          </span>
+                        )}
+                      </div>
                       {!isSoldOut && (
                         <span className="text-[10px] text-[var(--ink-muted)]">
                           庫存 {item.stock}

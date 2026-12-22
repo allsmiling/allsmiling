@@ -38,6 +38,8 @@ export interface ProductRow {
   campaign_id?: string | null;
   status: ProductStatus;
   price: number;
+  original_price?: number | null;
+  max_qty_per_order?: number | null;
   stock: number;
   is_featured: boolean;
   sort_order: number;
