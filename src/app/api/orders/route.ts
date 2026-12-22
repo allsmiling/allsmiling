@@ -164,6 +164,7 @@ export async function POST(request: Request) {
   // 3. 基本欄位與合法組合驗證
   const customerName = (body.customerName ?? "").trim();
   const customerPhone = normalizeTaiwanPhone(body.customerPhone ?? "");
+  const customerLineName = (body.customerLineName ?? "").trim().slice(0, 50);
   const shippingMethod = body.shippingMethod;
   const paymentMethod = body.paymentMethod;
   const invoiceType = body.invoiceType ?? "two_part";
@@ -176,6 +177,12 @@ export async function POST(request: Request) {
   }
   if (customerPhone.length < 9 || customerPhone.length > 10) {
     return NextResponse.json({ ok: false, error: "請輸入正確的台灣手機號碼。" }, { status: 400 });
+  }
+  if (!customerLineName) {
+    return NextResponse.json(
+      { ok: false, error: "請填寫您的 LINE 顯示名稱，方便官方 LINE@ 找到您對單。" },
+      { status: 400 }
+    );
   }
   if (
     shippingMethod !== "711_myship" &&
@@ -239,7 +246,7 @@ export async function POST(request: Request) {
     p_order_no: orderNo,
     p_customer_name: customerName,
     p_customer_phone: customerPhone,
-    p_customer_line_name: (body.customerLineName ?? "").trim().slice(0, 50),
+    p_customer_line_name: customerLineName,
     p_customer_email: (body.customerEmail ?? "").trim().slice(0, 100),
     p_shipping_method: shippingMethod,
     p_payment_method: paymentMethod,
@@ -270,7 +277,7 @@ export async function POST(request: Request) {
     orderNo: result.orderNo,
     campaignName: result.campaignName ?? null,
     customerName,
-    customerLineName: (body.customerLineName ?? "").trim().slice(0, 50),
+    customerLineName,
     phoneLast3: customerPhone.slice(-3),
     shippingLabel: SHIPPING_LABELS[shippingMethod],
     totalAmount: result.totalAmount,

@@ -139,6 +139,11 @@ export default function CheckoutPage() {
       return;
     }
 
+    if (!customerLineName.trim()) {
+      setErrorMsg("請填寫您的 LINE 顯示名稱，方便粒沙在官方 LINE@ 找到您對單。");
+      return;
+    }
+
     if (shippingMethod === "post" && !addressDetail.trim()) {
       setErrorMsg("選擇郵寄包裹時，請填寫完整收件地址。");
       return;
@@ -464,13 +469,14 @@ export default function CheckoutPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="block text-xs text-[var(--ink-main)]">LINE 顯示名稱（方便對單）</label>
+                <label className="block text-xs text-[var(--ink-main)]">LINE 顯示名稱（對單找人用）*</label>
                 <input
                   type="text"
+                  required
                   maxLength={40}
                   value={customerLineName}
                   onChange={(e) => setCustomerLineName(e.target.value)}
-                  placeholder="選填"
+                  placeholder="請填寫您的 LINE 顯示名稱"
                   className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-3 py-2 text-sm outline-none focus:border-[var(--accent-camel)]"
                 />
               </div>
