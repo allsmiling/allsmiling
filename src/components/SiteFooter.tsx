@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BRAND, NAV_LINKS } from "@/lib/constants";
+import { IconInstagram, IconLine, IconThreads } from "@/components/Icons";
 
 export function SiteFooter() {
   const pathname = usePathname();
@@ -47,15 +48,16 @@ export function SiteFooter() {
             <div className="text-[10px] tracking-[0.22em] text-[var(--ink-muted)] uppercase">
               Contact &amp; Social
             </div>
-            <ul className="space-y-2 text-xs text-[var(--ink-main)]">
+            <ul className="space-y-2.5 text-xs text-[var(--ink-main)]">
               <li>
                 <a
                   href={BRAND.lineAtUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="hover:text-[var(--accent-camel)] transition-colors"
+                  className="inline-flex min-h-[32px] items-center gap-2.5 hover:text-[#06C755] transition-colors"
                 >
-                  官方 LINE@：{BRAND.lineAtId}
+                  <IconLine className="h-4 w-4 shrink-0 text-[#06C755]" />
+                  <span>官方 LINE@：{BRAND.lineAtId}</span>
                 </a>
               </li>
               <li>
@@ -63,9 +65,10 @@ export function SiteFooter() {
                   href={BRAND.instagramUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="hover:text-[var(--accent-camel)] transition-colors"
+                  className="inline-flex min-h-[32px] items-center gap-2.5 hover:text-[#C13584] transition-colors"
                 >
-                  Instagram：{BRAND.instagramHandle}
+                  <IconInstagram className="h-4 w-4 shrink-0 text-[#C13584]" />
+                  <span>Instagram：{BRAND.instagramHandle}</span>
                 </a>
               </li>
               <li>
@@ -73,9 +76,10 @@ export function SiteFooter() {
                   href={BRAND.threadsUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="hover:text-[var(--accent-camel)] transition-colors"
+                  className="inline-flex min-h-[32px] items-center gap-2.5 hover:text-[var(--accent-camel)] transition-colors"
                 >
-                  Threads：{BRAND.instagramHandle}
+                  <IconThreads className="h-4 w-4 shrink-0 text-[var(--ink-main)]" />
+                  <span>Threads：{BRAND.instagramHandle}</span>
                 </a>
               </li>
             </ul>

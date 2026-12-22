@@ -187,6 +187,35 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
     }
   }
 
+  async function deleteOrderPermanently(order: OrderRow) {
+    if (order.status !== "cancelled" && order.status !== "expired") {
+      showToast("為防止漏補庫存，請先將訂單狀態改為「已取消」回補庫存後再刪除");
+      return;
+    }
+
+    if (
+      !window.confirm(
+        `確定要「永久刪除」訂單 ${order.order_no}（${order.customer_name}）嗎？\n刪除後無法復原（建議僅用於測試單或確認不需留存的廢單）。`
+      )
+    ) {
+      return;
+    }
+
+    setBusyId(order.id);
+    try {
+      const { error } = await supabase.from("orders").delete().eq("id", order.id);
+      if (error) {
+        showToast(`刪除訂單失敗：${error.message}`);
+        return;
+      }
+      setOrders((prev) => prev.filter((o) => o.id !== order.id));
+      setSelectedIds((prev) => prev.filter((id) => id !== order.id));
+      showToast(`已永久刪除訂單 ${order.order_no}`);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function saveTrackingAndShip(order: OrderRow, markShipped: boolean) {
     const tracking = (trackingDrafts[order.id] ?? "").trim();
     const adminNote = (noteDrafts[order.id] ?? "").trim();
@@ -834,11 +863,21 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {order.status === "cancelled" || order.status === "expired" ? (
-                      <span className="border border-[var(--line-soft)] bg-[var(--bg-band)] px-2.5 py-1 text-xs text-[var(--ink-muted)]">
-                        {ORDER_STATUS_LABELS[order.status]}（庫存已回補）
-                      </span>
+                      <>
+                        <span className="border border-[var(--line-soft)] bg-[var(--bg-band)] px-2.5 py-1 text-xs text-[var(--ink-muted)]">
+                          {ORDER_STATUS_LABELS[order.status]}（庫存已回補）
+                        </span>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void deleteOrderPermanently(order)}
+                          className="border border-[var(--accent-cny)]/45 bg-[#FAF1F0] px-2.5 py-1 text-xs text-[var(--accent-cny)] hover:bg-[var(--accent-cny)] hover:text-white disabled:opacity-50 cursor-pointer"
+                        >
+                          永久刪除
+                        </button>
+                      </>
                     ) : (
                       <select
                         aria-label={`切換 ${order.order_no} 狀態`}
