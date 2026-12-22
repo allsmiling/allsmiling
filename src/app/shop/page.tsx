@@ -3,9 +3,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
 import {
+  CAMPAIGN_STATUS_LABELS,
   DEFAULT_CATEGORIES,
   getCategoryLabel,
   STATUS_LABELS,
+  type CampaignRow,
   type ProductRow,
   type StoreSettingsRow,
 } from "@/types/shop";
@@ -30,6 +32,7 @@ async function ShopCatalog({
   const supabase = getSupabasePublicServerClient();
   let allProducts: ProductRow[] = [];
   let storeSettings: StoreSettingsRow | null = null;
+  let activeCampaigns: CampaignRow[] = [];
   let loadError: string | null = null;
 
   if (supabase) {
@@ -44,9 +47,14 @@ async function ShopCatalog({
       query = query.eq("status", activeFilter);
     }
 
-    const [productsRes, settingsRes] = await Promise.all([
+    const [productsRes, settingsRes, campaignsRes] = await Promise.all([
       query,
       supabase.from("store_settings").select("*").eq("id", 1).maybeSingle(),
+      supabase
+        .from("campaigns")
+        .select("*")
+        .in("status", ["open", "printing", "settling"])
+        .order("created_at", { ascending: false }),
     ]);
 
     if (productsRes.error) {
@@ -58,7 +66,18 @@ async function ShopCatalog({
     if (settingsRes.data) {
       storeSettings = settingsRes.data as StoreSettingsRow;
     }
+
+    if (campaignsRes.data) {
+      activeCampaigns = campaignsRes.data as CampaignRow[];
+    }
   }
+
+  const campaignMap = new Map<string, CampaignRow>();
+  for (const c of activeCampaigns) {
+    campaignMap.set(c.id, c);
+  }
+  const primaryCampaign =
+    activeCampaigns.find((c) => c.status === "open") ?? activeCampaigns[0] ?? null;
 
   // 動態組合分類篩選清單（阿棠自訂分類 + 目前商品已使用的分類）
   const dynamicCategories = Array.from(
@@ -87,6 +106,26 @@ async function ShopCatalog({
         <div className="mt-6 border border-[var(--accent-cny)]/40 bg-[#FAF1F0] px-5 py-4 text-xs leading-relaxed text-[var(--accent-cny)]">
           <div className="font-medium tracking-[0.12em]">暫停接單公告</div>
           <p className="mt-1">{storeSettings.pause_message}</p>
+        </div>
+      )}
+
+      {/* 當期檔期累單公告橫幅 */}
+      {!storeSettings?.is_paused && primaryCampaign && (
+        <div className="mt-6 border border-[var(--ink-main)] bg-[var(--accent-butter)]/45 px-5 py-4 text-xs leading-relaxed text-[var(--ink-main)] space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="bg-[var(--ink-main)] px-2 py-0.5 text-[11px] text-[var(--bg-canvas)]">
+              {CAMPAIGN_STATUS_LABELS[primaryCampaign.status]}
+            </span>
+            <strong className="text-sm">{primaryCampaign.name}</strong>
+          </div>
+          {primaryCampaign.notice && <p>{primaryCampaign.notice}</p>}
+          {(primaryCampaign.cutoff_note || primaryCampaign.ship_note) && (
+            <p className="text-[var(--ink-muted)]">
+              {[primaryCampaign.cutoff_note, primaryCampaign.ship_note]
+                .filter(Boolean)
+                .join(" ｜ ")}
+            </p>
+          )}
         </div>
       )}
 
@@ -199,6 +238,7 @@ async function ShopCatalog({
           {products.map((item) => {
             const cover = item.images[0] ?? null;
             const isSoldOut = item.status === "sold_out" || item.stock === 0;
+            const itemCampaign = item.campaign_id ? campaignMap.get(item.campaign_id) ?? null : null;
             return (
               <div key={item.id} className="group flex flex-col">
                 <Link href={`/product/${item.slug}`} className="block space-y-3">
@@ -217,8 +257,15 @@ async function ShopCatalog({
                       </div>
                     )}
 
-                    <div className="absolute left-2.5 top-2.5 border border-[var(--line-soft)] bg-[var(--bg-canvas)]/92 px-2 py-0.5 text-[10px] tracking-[0.12em] text-[var(--ink-main)]">
-                      {isSoldOut ? "售罄" : STATUS_LABELS[item.status]}
+                    <div className="absolute left-2.5 top-2.5 flex flex-wrap gap-1">
+                      <span className="border border-[var(--line-soft)] bg-[var(--bg-canvas)]/92 px-2 py-0.5 text-[10px] tracking-[0.12em] text-[var(--ink-main)]">
+                        {isSoldOut ? "售罄" : STATUS_LABELS[item.status]}
+                      </span>
+                      {itemCampaign && (
+                        <span className="border border-[var(--ink-main)] bg-[var(--accent-butter)] px-2 py-0.5 text-[10px] tracking-[0.06em] text-[var(--ink-main)]">
+                          {itemCampaign.status === "open" ? "檔期可累單" : "檔期已截單"}
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -257,6 +304,7 @@ async function ShopCatalog({
                 <ShopQuickAddButton
                   product={item}
                   storePaused={Boolean(storeSettings?.is_paused)}
+                  campaign={itemCampaign}
                 />
               </div>
             );

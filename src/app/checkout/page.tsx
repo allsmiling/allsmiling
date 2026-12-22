@@ -26,6 +26,7 @@ const SHIPPING_LABELS: Record<ShippingMethod, string> = {
 
 interface OrderSuccessData {
   orderNo: string;
+  campaignName?: string | null;
   totalAmount: number;
   shippingMethod: ShippingMethod;
   summaryText: string;
@@ -71,6 +72,8 @@ export default function CheckoutPage() {
   const hasInStock = items.some((i) => i.status === "in_stock");
   const hasPreorder = items.some((i) => i.status === "preorder");
   const hasMixedOrder = hasInStock && hasPreorder;
+  const activeCampaignItem = items.find((i) => Boolean(i.campaignId));
+  const isCampaignBatch = Boolean(activeCampaignItem);
 
   // 手機送出訂單後強制捲回最頂端，立即呈現訂單完成資訊（避免停在頁尾）
   useEffect(() => {
@@ -82,7 +85,11 @@ export default function CheckoutPage() {
     return () => cancelAnimationFrame(raf);
   }, [orderResult]);
 
-  const shippingFee = subtotal >= freeShippingThreshold ? 0 : shippingFees[shippingMethod];
+  const shippingFee = isCampaignBatch
+    ? 0
+    : subtotal >= freeShippingThreshold
+      ? 0
+      : shippingFees[shippingMethod];
   const totalAmount = subtotal + shippingFee;
 
   function handleCityChange(nextCity: string) {
@@ -179,6 +186,7 @@ export default function CheckoutPage() {
         ok?: boolean;
         error?: string;
         orderNo?: string;
+        campaignName?: string | null;
         totalAmount?: number;
         items?: Array<{
           title: string;
@@ -215,8 +223,11 @@ export default function CheckoutPage() {
       const finalTotal = data.totalAmount ?? totalAmount;
       const totalItemCount = verifiedItems.reduce((s, i) => s + i.quantity, 0);
 
+      const resolvedCampaignName = data.campaignName ?? activeCampaignItem?.campaignName ?? null;
       const summaryLines = [
-        `【兜笑了官網訂單回報】`,
+        resolvedCampaignName
+          ? `【兜笑了官網檔期加單｜${resolvedCampaignName}】`
+          : `【兜笑了官網訂單回報】`,
         `單號：${data.orderNo}`,
         `訂購人：${customerName.trim()}`,
         `取貨方式：${SHIPPING_LABELS[shippingMethod]}`,
@@ -224,10 +235,12 @@ export default function CheckoutPage() {
           ? [`付款方式：${POST_PAYMENT_LABELS[postPayment]}`]
           : []),
         `明細：\n${itemLines}`,
-        `總金額：NT$ ${finalTotal.toLocaleString("zh-TW")}`,
+        resolvedCampaignName
+          ? `本筆小計：NT$ ${finalTotal.toLocaleString("zh-TW")}（檔期累單中，到貨統一結算運費）`
+          : `總金額：NT$ ${finalTotal.toLocaleString("zh-TW")}`,
         `發票：${
           invoiceType === "three_part"
-            ? `三聯手寫（統編 ${invoiceTaxId.trim()}／抬頭 ${invoiceTitle.trim()}）`
+            ? `三聯手寫（統編 ${cleanTaxId}／抬頭 ${invoiceTitle.trim()}）`
             : "二聯手寫發票"
         }`,
         ...(customerNote.trim() ? [`訂單備註：${customerNote.trim()}`] : []),
@@ -236,14 +249,16 @@ export default function CheckoutPage() {
 
       // 防止多品項時 LINE oaMessage URL 超過長度上限被截斷
       const compactOaText = [
-        `【兜笑了官網訂單回報】`,
+        resolvedCampaignName
+          ? `【兜笑了官網檔期加單｜${resolvedCampaignName}】`
+          : `【兜笑了官網訂單回報】`,
         `單號：${data.orderNo}`,
         `訂購人：${customerName.trim()}`,
         `取貨方式：${SHIPPING_LABELS[shippingMethod]}`,
         ...(shippingMethod === "post"
           ? [`付款方式：${POST_PAYMENT_LABELS[postPayment]}`]
           : []),
-        `共 ${totalItemCount} 件，總金額：NT$ ${finalTotal.toLocaleString("zh-TW")}`,
+        `共 ${totalItemCount} 件，金額：NT$ ${finalTotal.toLocaleString("zh-TW")}`,
         `（完整明細已於官網送出，請協助對單）`,
       ].join("\n");
 
@@ -252,6 +267,7 @@ export default function CheckoutPage() {
 
       setOrderResult({
         orderNo: data.orderNo,
+        campaignName: resolvedCampaignName,
         totalAmount: finalTotal,
         shippingMethod,
         summaryText,
@@ -286,11 +302,25 @@ export default function CheckoutPage() {
               ORDER RECEIVED
             </div>
             <h1 className="font-editorial text-2xl tracking-[0.1em] text-[var(--ink-main)]">
-              訂單已送出，請至 LINE@ 完成回報
+              {orderResult.campaignName
+                ? `已加入【${orderResult.campaignName}】累單！`
+                : "訂單已送出，請至 LINE@ 完成回報"}
             </h1>
-            <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
-              系統已為您保留庫存 {BRAND.holdHours} 小時。請點擊下方按鈕將訂單資訊傳給官方 LINE@（{BRAND.lineAtId}）由粒沙為您對單。
-            </p>
+            {orderResult.campaignName ? (
+              <div className="mt-2 border border-[var(--ink-main)] bg-[var(--accent-butter)]/45 p-3.5 text-xs leading-relaxed text-[var(--ink-main)] space-y-1">
+                <p>
+                  <strong>本檔期可持續加單：</strong>
+                  截單前只要輸入同一支手機號碼，系統都會自動幫您累計在一起，到貨後統一結算一次運費與免運！
+                </p>
+                <p>
+                  若這是您本檔期<strong>第一次加單</strong>，請點下方按鈕回報官方 LINE@（{BRAND.lineAtId}）登記聯絡方式；若之前已回報過，亦可再傳一次留底。
+                </p>
+              </div>
+            ) : (
+              <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
+                系統已為您保留庫存 {BRAND.holdHours} 小時。請點擊下方按鈕將訂單資訊傳給官方 LINE@（{BRAND.lineAtId}）由粒沙為您對單。
+              </p>
+            )}
             {orderResult.shippingMethod === "post" && (
               <div className="mt-2 border border-[var(--accent-camel)] bg-[var(--bg-band)]/75 p-3 text-xs text-[var(--ink-main)]">
                 郵寄付款提醒：<strong>請先回報 LINE@ 對單，請勿先行匯款</strong>；待粒沙確認庫存與金額後，將提供匯款帳號或付款連結（請於 {BRAND.holdHours} 小時內完成付款）。
@@ -471,7 +501,11 @@ export default function CheckoutPage() {
                     <span>{SHIPPING_LABELS[m]}</span>
                   </span>
                   <span className="text-[var(--ink-muted)]">
-                    {subtotal >= freeShippingThreshold ? "免運" : `NT$ ${shippingFees[m]}`}
+                    {isCampaignBatch
+                      ? "到貨統一結算"
+                      : subtotal >= freeShippingThreshold
+                        ? "免運"
+                        : `NT$ ${shippingFees[m]}`}
                   </span>
                 </label>
               ))}
@@ -679,10 +713,16 @@ export default function CheckoutPage() {
               </div>
               <div className="flex justify-between text-[var(--ink-muted)]">
                 <dt>運費</dt>
-                <dd>{shippingFee === 0 ? "滿額免運" : `NT$ ${shippingFee}`}</dd>
+                <dd>
+                  {isCampaignBatch
+                    ? "檔期累單中（到貨統一結算）"
+                    : shippingFee === 0
+                      ? "滿額免運"
+                      : `NT$ ${shippingFee}`}
+                </dd>
               </div>
               <div className="flex justify-between border-t border-[var(--line-soft)] pt-3 font-editorial text-base text-[var(--ink-main)]">
-                <dt>應付總額</dt>
+                <dt>{isCampaignBatch ? "本筆累計小計" : "應付總額"}</dt>
                 <dd>NT$ {totalAmount.toLocaleString("zh-TW")}</dd>
               </div>
             </dl>

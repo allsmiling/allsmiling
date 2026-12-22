@@ -5,9 +5,11 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  CAMPAIGN_STATUS_LABELS,
   DEFAULT_CATEGORIES,
   getCategoryLabel,
   STATUS_LABELS,
+  type CampaignRow,
   type ProductCategory,
   type ProductRow,
   type ProductStatus,
@@ -16,6 +18,7 @@ import {
 import { uploadProductImage } from "@/lib/imageUpload";
 import { IconClose } from "@/components/Icons";
 import { OrdersManager } from "@/components/admin/OrdersManager";
+import { CampaignManager } from "@/components/admin/CampaignManager";
 import { PrepSummaryManager } from "@/components/admin/PrepSummaryManager";
 import { SmilingLoader } from "@/components/SmilingLoader";
 
@@ -32,6 +35,7 @@ interface ProductFormState {
   slug: string;
   category: ProductCategory;
   tagsText: string;
+  campaign_id: string;
   status: ProductStatus;
   price: string;
   stock: string;
@@ -51,6 +55,7 @@ const EMPTY_FORM: ProductFormState = {
   slug: "",
   category: DEFAULT_CATEGORIES[0],
   tagsText: "",
+  campaign_id: "",
   status: "draft",
   price: "100",
   stock: "10",
@@ -73,8 +78,9 @@ function generateSlug(title: string): string {
 }
 
 export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboardProps) {
-  const [activeTab, setActiveTab] = useState<"orders" | "prep" | "products">("orders");
+  const [activeTab, setActiveTab] = useState<"orders" | "campaigns" | "prep" | "products">("orders");
   const [products, setProducts] = useState<ProductRow[]>([]);
+  const [campaigns, setCampaigns] = useState<CampaignRow[]>([]);
   const [settings, setSettings] = useState<StoreSettingsRow | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -107,19 +113,24 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
 
   const loadData = useCallback(async () => {
     setLoading(true);
-    const [productsRes, settingsRes] = await Promise.all([
+    const [productsRes, settingsRes, campaignsRes] = await Promise.all([
       supabase
         .from("products")
         .select("*")
         .order("sort_order", { ascending: true })
         .order("created_at", { ascending: false }),
       supabase.from("store_settings").select("*").eq("id", 1).maybeSingle(),
+      supabase.from("campaigns").select("*").order("created_at", { ascending: false }),
     ]);
 
     if (productsRes.error) {
       showToast(`讀取商品失敗：${productsRes.error.message}`);
     } else {
       setProducts((productsRes.data ?? []) as ProductRow[]);
+    }
+
+    if (campaignsRes.data) {
+      setCampaigns(campaignsRes.data as CampaignRow[]);
     }
 
     if (settingsRes.data) {
@@ -272,6 +283,7 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
       slug: p.slug,
       category: getCategoryLabel(p.category),
       tagsText: (p.tags ?? []).join(", "),
+      campaign_id: p.campaign_id ?? "",
       status: p.status,
       price: String(p.price),
       stock: String(p.stock),
@@ -339,6 +351,7 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
       slug,
       category: form.category,
       tags: parsedTags,
+      campaign_id: form.campaign_id || null,
       status: form.status,
       price: priceNum,
       stock: stockNum,
@@ -713,12 +726,12 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
           )}
         </section>
 
-        {/* 三分頁切換：訂單管理 / 備料與總覽 / 商品與庫存 */}
-        <div className="no-print grid grid-cols-3 border border-[var(--line-soft)] bg-[var(--bg-surface)] p-1 text-xs">
+        {/* 四分頁切換：訂單管理 / 檔期結單 / 備料總覽 / 商品庫存 */}
+        <div className="no-print grid grid-cols-2 gap-1 sm:grid-cols-4 border border-[var(--line-soft)] bg-[var(--bg-surface)] p-1 text-xs">
           <button
             type="button"
             onClick={() => setActiveTab("orders")}
-            className={`py-2.5 tracking-[0.06em] transition cursor-pointer ${
+            className={`min-h-[40px] py-2 tracking-[0.04em] transition cursor-pointer ${
               activeTab === "orders"
                 ? "bg-[var(--ink-main)] text-[var(--bg-canvas)]"
                 : "text-[var(--ink-muted)] hover:text-[var(--ink-main)]"
@@ -728,19 +741,30 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab("campaigns")}
+            className={`min-h-[40px] py-2 tracking-[0.04em] transition cursor-pointer ${
+              activeTab === "campaigns"
+                ? "bg-[var(--ink-main)] text-[var(--bg-canvas)]"
+                : "text-[var(--ink-muted)] hover:text-[var(--ink-main)]"
+            }`}
+          >
+            檔期結單 ({campaigns.length})
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab("prep")}
-            className={`py-2.5 tracking-[0.06em] transition cursor-pointer ${
+            className={`min-h-[40px] py-2 tracking-[0.04em] transition cursor-pointer ${
               activeTab === "prep"
                 ? "bg-[var(--ink-main)] text-[var(--bg-canvas)]"
                 : "text-[var(--ink-muted)] hover:text-[var(--ink-main)]"
             }`}
           >
-            備料與總覽
+            備料總覽
           </button>
           <button
             type="button"
             onClick={() => setActiveTab("products")}
-            className={`py-2.5 tracking-[0.06em] transition cursor-pointer ${
+            className={`min-h-[40px] py-2 tracking-[0.04em] transition cursor-pointer ${
               activeTab === "products"
                 ? "bg-[var(--ink-main)] text-[var(--bg-canvas)]"
                 : "text-[var(--ink-muted)] hover:text-[var(--ink-main)]"
@@ -752,6 +776,14 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
 
         {activeTab === "orders" ? (
           <OrdersManager supabase={supabase} settings={settings} showToast={showToast} />
+        ) : activeTab === "campaigns" ? (
+          <CampaignManager
+            supabase={supabase}
+            campaigns={campaigns}
+            settings={settings}
+            onCampaignsChanged={loadData}
+            showToast={showToast}
+          />
         ) : activeTab === "prep" ? (
           <PrepSummaryManager supabase={supabase} products={products} showToast={showToast} />
         ) : (
@@ -1074,6 +1106,24 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
                     </button>
                   </div>
                 </div>
+              </div>
+
+              <div className="sm:col-span-2 space-y-1.5">
+                <label className="block text-xs text-[var(--ink-main)]">
+                  所屬檔期（選了檔期即自動啟用「同手機持續加單・到貨統一結單」）
+                </label>
+                <select
+                  value={form.campaign_id}
+                  onChange={(e) => setForm({ ...form, campaign_id: e.target.value })}
+                  className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2 text-xs outline-none"
+                >
+                  <option value="">不參與檔期（一般單筆結帳出貨）</option>
+                  {campaigns.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}（{CAMPAIGN_STATUS_LABELS[c.status]}）
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="sm:col-span-2 space-y-1.5">

@@ -4,7 +4,14 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { BRAND } from "@/lib/constants";
 import { getSupabasePublicServerClient } from "@/lib/supabase/server";
-import { getCategoryLabel, STATUS_LABELS, type ProductRow, type StoreSettingsRow } from "@/types/shop";
+import {
+  CAMPAIGN_STATUS_LABELS,
+  getCategoryLabel,
+  STATUS_LABELS,
+  type CampaignRow,
+  type ProductRow,
+  type StoreSettingsRow,
+} from "@/types/shop";
 import { IconArrowRight } from "@/components/Icons";
 import { CopyShareButton } from "@/components/CopyShareButton";
 import { AddToBagControl } from "@/components/AddToBagControl";
@@ -74,6 +81,19 @@ async function ProductDetailContent({ params }: PageProps) {
     fetchProductBySlug(id),
     fetchStoreSettings(),
   ]);
+
+  let productCampaign: CampaignRow | null = null;
+  if (product?.campaign_id) {
+    const supabase = getSupabasePublicServerClient();
+    if (supabase) {
+      const { data } = await supabase
+        .from("campaigns")
+        .select("*")
+        .eq("id", product.campaign_id)
+        .maybeSingle();
+      productCampaign = (data as CampaignRow | null) ?? null;
+    }
+  }
 
   if (!product) {
     return (
@@ -227,6 +247,22 @@ async function ProductDetailContent({ params }: PageProps) {
             </div>
           </dl>
 
+          {productCampaign && (
+            <div className="border border-[var(--ink-main)] bg-[var(--accent-butter)]/45 p-4 text-xs leading-relaxed text-[var(--ink-main)] space-y-1">
+              <div className="font-bold">
+                {productCampaign.name}・{CAMPAIGN_STATUS_LABELS[productCampaign.status]}
+              </div>
+              {productCampaign.notice && <div>{productCampaign.notice}</div>}
+              {(productCampaign.cutoff_note || productCampaign.ship_note) && (
+                <div className="text-[var(--ink-muted)]">
+                  {[productCampaign.cutoff_note, productCampaign.ship_note]
+                    .filter(Boolean)
+                    .join(" ｜ ")}
+                </div>
+              )}
+            </div>
+          )}
+
           {product.status === "preorder" && (
             <div className="border border-[var(--accent-camel)] bg-[var(--bg-band)]/75 p-4 text-xs leading-relaxed text-[var(--ink-main)] space-y-1">
               <div className="font-bold tracking-[0.08em] text-[var(--accent-camel)]">
@@ -244,7 +280,11 @@ async function ProductDetailContent({ params }: PageProps) {
             </div>
           )}
 
-          <AddToBagControl product={product} storePaused={isStorePaused} />
+          <AddToBagControl
+            product={product}
+            storePaused={isStorePaused}
+            campaign={productCampaign}
+          />
 
           <div className="pt-2 flex flex-wrap gap-3">
             <CopyShareButton slug={product.slug} />

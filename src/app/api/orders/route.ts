@@ -32,6 +32,8 @@ interface IncomingOrderBody {
 interface AtomicOrderResult {
   orderId: string;
   orderNo: string;
+  campaignId?: string | null;
+  campaignName?: string | null;
   subtotal: number;
   shippingFee: number;
   totalAmount: number;
@@ -83,6 +85,13 @@ function generateSecureOrderNo(): string {
 function mapRpcError(message: string): { status: number; error: string } {
   if (message.startsWith("STORE_PAUSED:")) {
     return { status: 400, error: message.slice("STORE_PAUSED:".length) || "工作室目前暫停接單中。" };
+  }
+  if (message.startsWith("CAMPAIGN_CLOSED:")) {
+    const campName = message.slice("CAMPAIGN_CLOSED:".length) || "目前檔期";
+    return {
+      status: 400,
+      error: `「${campName}」已截單送印中，暫停繼續加單；如需詢問請聯繫官方 LINE@。`,
+    };
   }
   if (message.startsWith("INSUFFICIENT_STOCK:")) {
     const [, title, stock] = message.split(":");
@@ -233,6 +242,7 @@ export async function POST(request: Request) {
   // 5. 推播新單通知給阿棠（LINE 優先、滿額自動改 Resend 寄信；僅帶姓名／LINE 名稱／手機末三碼，絕不帶完整手機與地址）
   await notifyAdminNewOrder({
     orderNo: result.orderNo,
+    campaignName: result.campaignName ?? null,
     customerName,
     customerLineName: (body.customerLineName ?? "").trim().slice(0, 50),
     phoneLast3: customerPhone.slice(-3),
@@ -244,6 +254,8 @@ export async function POST(request: Request) {
   return NextResponse.json({
     ok: true,
     orderNo: result.orderNo,
+    campaignId: result.campaignId ?? null,
+    campaignName: result.campaignName ?? null,
     subtotal: result.subtotal,
     shippingFee: result.shippingFee,
     totalAmount: result.totalAmount,

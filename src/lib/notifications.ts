@@ -1,5 +1,6 @@
 interface NewOrderNotificationPayload {
   orderNo: string;
+  campaignName?: string | null;
   customerName: string;
   customerLineName?: string;
   phoneLast3: string;
@@ -28,12 +29,16 @@ export async function notifyAdminNewOrder(
     .join("／");
 
   const textBody = [
-    `【兜笑了官網新訂單】`,
+    payload.campaignName
+      ? `【兜笑了官網檔期加單｜${payload.campaignName}】`
+      : `【兜笑了官網新訂單】`,
     `單號：${payload.orderNo}`,
     `訂購人：${payload.customerName}${buyerMeta ? `（${buyerMeta}）` : ""}`,
-    `取貨方式：${payload.shippingLabel}`,
+    `預計取貨：${payload.shippingLabel}`,
     `品項：\n${payload.itemsSummary.map((line) => `・${line}`).join("\n")}`,
-    `總金額：NT$ ${payload.totalAmount.toLocaleString("zh-TW")}`,
+    payload.campaignName
+      ? `本筆小計：NT$ ${payload.totalAmount.toLocaleString("zh-TW")}（檔期累單中，到貨統一結算運費）`
+      : `總金額：NT$ ${payload.totalAmount.toLocaleString("zh-TW")}`,
     `手機後台管理：${siteUrl}/admin`,
   ].join("\n");
 

@@ -8,6 +8,26 @@ export type ProductStatus =
   | "archive"
   | "hidden";
 
+export type CampaignStatus = "open" | "printing" | "settling" | "closed";
+
+export interface CampaignRow {
+  id: string;
+  name: string;
+  status: CampaignStatus;
+  notice: string;
+  cutoff_note: string;
+  ship_note: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export const CAMPAIGN_STATUS_LABELS: Record<CampaignStatus, string> = {
+  open: "開放持續加單中",
+  printing: "已截單・送印製作中",
+  settling: "已到貨・統一結單出貨",
+  closed: "已結案",
+};
+
 export interface ProductRow {
   id: string;
   slug: string;
@@ -15,6 +35,7 @@ export interface ProductRow {
   subtitle: string;
   category: ProductCategory;
   tags?: string[];
+  campaign_id?: string | null;
   status: ProductStatus;
   price: number;
   stock: number;
@@ -104,6 +125,7 @@ export interface OrderRow {
   id: string;
   order_no: string;
   status: OrderStatus;
+  campaign_id?: string | null;
   customer_name: string;
   customer_phone: string;
   customer_line_name: string;

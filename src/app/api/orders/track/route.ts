@@ -72,7 +72,7 @@ export async function POST(request: Request) {
   const { data: order, error } = await supabase
     .from("orders")
     .select(
-      "id, order_no, status, customer_name, shipping_method, total_amount, tracking_number, created_at"
+      "id, order_no, status, campaign_id, customer_name, shipping_method, total_amount, tracking_number, created_at"
     )
     .eq("order_no", orderNo)
     .eq("customer_phone", phone)
@@ -87,8 +87,77 @@ export async function POST(request: Request) {
 
   const { data: items } = await supabase
     .from("order_items")
-    .select("product_title, quantity, unit_price")
+    .select("product_title, quantity, unit_price, custom_note")
     .eq("order_id", order.id);
+
+  // 若為檔期累單，同步彙整同一支手機在本檔期累計的所有有效加單（已完成雙重核對，不外露他人個資）
+  let campaignBatch: {
+    campaignName: string;
+    campaignStatus: string;
+    orderCount: number;
+    allOrderNos: string[];
+    combinedSubtotal: number;
+    freeShippingThreshold: number;
+    combinedItems: Array<{ title: string; quantity: number; unitPrice: number }>;
+  } | null = null;
+
+  if (order.campaign_id) {
+    const [campRes, batchOrdersRes, settingsRes] = await Promise.all([
+      supabase
+        .from("campaigns")
+        .select("name, status")
+        .eq("id", order.campaign_id)
+        .maybeSingle(),
+      supabase
+        .from("orders")
+        .select("id, order_no, subtotal, order_items(product_title, quantity, unit_price)")
+        .eq("campaign_id", order.campaign_id)
+        .eq("customer_phone", phone)
+        .not("status", "in", "(cancelled,expired)")
+        .order("created_at", { ascending: true }),
+      supabase
+        .from("store_settings")
+        .select("free_shipping_threshold")
+        .eq("id", 1)
+        .maybeSingle(),
+    ]);
+
+    const batchOrders = (batchOrdersRes.data ?? []) as Array<{
+      id: string;
+      order_no: string;
+      subtotal: number;
+      order_items?: Array<{ product_title: string; quantity: number; unit_price: number }>;
+    }>;
+
+    if (campRes.data && batchOrders.length > 0) {
+      const mergedItemMap = new Map<string, { title: string; quantity: number; unitPrice: number }>();
+      let combinedSubtotal = 0;
+
+      for (const bo of batchOrders) {
+        combinedSubtotal += bo.subtotal ?? 0;
+        for (const it of bo.order_items ?? []) {
+          const key = `${it.product_title}__${it.unit_price}`;
+          const prev = mergedItemMap.get(key) ?? {
+            title: it.product_title,
+            quantity: 0,
+            unitPrice: it.unit_price,
+          };
+          prev.quantity += it.quantity;
+          mergedItemMap.set(key, prev);
+        }
+      }
+
+      campaignBatch = {
+        campaignName: campRes.data.name,
+        campaignStatus: campRes.data.status,
+        orderCount: batchOrders.length,
+        allOrderNos: batchOrders.map((b) => b.order_no),
+        combinedSubtotal,
+        freeShippingThreshold: settingsRes.data?.free_shipping_threshold ?? 1500,
+        combinedItems: Array.from(mergedItemMap.values()),
+      };
+    }
+  }
 
   // 嚴格遮罩：僅回傳遮罩姓名、狀態、物流單號與品項，絕不回傳手機、地址、Email、統編
   return NextResponse.json({
@@ -103,6 +172,7 @@ export async function POST(request: Request) {
       trackingNumber: order.tracking_number || "",
       createdAt: order.created_at,
       items: items ?? [],
+      campaignBatch,
     },
   });
 }

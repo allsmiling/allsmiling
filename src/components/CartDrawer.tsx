@@ -14,6 +14,7 @@ export function CartDrawer() {
   const threshold = shippingConfig.freeShippingThreshold;
   const hasFreePromo = threshold < 999999;
   const remainForFree = Math.max(0, threshold - subtotal);
+  const campaignItem = items.find((i) => Boolean(i.campaignId));
 
   return (
     <div
@@ -42,20 +43,26 @@ export function CartDrawer() {
           </button>
         </div>
 
-        {/* 動態免運進度提示（依阿棠後台活動設定即時更新） */}
-        {hasFreePromo && (
-          <div className="border-b border-[var(--line-soft)] bg-[var(--bg-band)]/60 px-5 py-2.5 text-xs text-[var(--ink-main)]">
-            {threshold === 0 ? (
-              <span>目前活動：全館不限金額免運</span>
-            ) : remainForFree > 0 ? (
-              <span>
-                再差 <strong>NT$ {remainForFree.toLocaleString("zh-TW")}</strong> 即可享滿 NT${" "}
-                {threshold.toLocaleString("zh-TW")} 免運
-              </span>
-            ) : (
-              <span>已達滿 NT$ {threshold.toLocaleString("zh-TW")} 免運門檻</span>
-            )}
+        {/* 檔期累單或動態免運進度提示 */}
+        {campaignItem ? (
+          <div className="border-b border-[var(--line-soft)] bg-[var(--accent-butter)]/45 px-5 py-2.5 text-xs text-[var(--ink-main)]">
+            <strong>{campaignItem.campaignName ?? "當期檔期"}・累單中</strong>：同手機號碼可持續加單，截單到貨後統一結算運費與免運！
           </div>
+        ) : (
+          hasFreePromo && (
+            <div className="border-b border-[var(--line-soft)] bg-[var(--bg-band)]/60 px-5 py-2.5 text-xs text-[var(--ink-main)]">
+              {threshold === 0 ? (
+                <span>目前活動：全館不限金額免運</span>
+              ) : remainForFree > 0 ? (
+                <span>
+                  再差 <strong>NT$ {remainForFree.toLocaleString("zh-TW")}</strong> 即可享滿 NT${" "}
+                  {threshold.toLocaleString("zh-TW")} 免運
+                </span>
+              ) : (
+                <span>已達滿 NT$ {threshold.toLocaleString("zh-TW")} 免運門檻</span>
+              )}
+            </div>
+          )
         )}
 
         {/* 商品清單 */}

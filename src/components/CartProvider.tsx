@@ -34,6 +34,8 @@ export interface CartItem {
   maxStock: number;
   status: Extract<ProductStatus, "in_stock" | "preorder">;
   image: string | null;
+  campaignId?: string | null;
+  campaignName?: string | null;
   quantity: number;
   customNote: string;
 }

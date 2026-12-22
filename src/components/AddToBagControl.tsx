@@ -3,21 +3,25 @@
 import { useState } from "react";
 import { useCart } from "@/components/CartProvider";
 import { IconBag } from "@/components/Icons";
-import type { ProductRow } from "@/types/shop";
+import type { CampaignRow, ProductRow } from "@/types/shop";
 
 export function AddToBagControl({
   product,
   storePaused = false,
+  campaign = null,
 }: {
   product: ProductRow;
   storePaused?: boolean;
+  campaign?: CampaignRow | null;
 }) {
   const { addItem } = useCart();
   const [qty, setQty] = useState(1);
   const [customNote, setCustomNote] = useState("");
 
+  const isCampaignClosed = Boolean(campaign && campaign.status !== "open");
   const isBuyable =
     !storePaused &&
+    !isCampaignClosed &&
     (product.status === "in_stock" || product.status === "preorder") &&
     product.stock > 0;
 
@@ -33,6 +37,8 @@ export function AddToBagControl({
         maxStock: product.stock,
         status: product.status,
         image: product.images[0] ?? null,
+        campaignId: campaign?.id ?? product.campaign_id ?? null,
+        campaignName: campaign?.name ?? null,
       },
       qty,
       customNote
@@ -43,6 +49,14 @@ export function AddToBagControl({
     return (
       <div className="border border-[var(--accent-cny)]/40 bg-[#FAF1F0] px-4 py-3 text-xs text-[var(--accent-cny)]">
         工作室目前暫停接單中，暫時無法加入提籃。
+      </div>
+    );
+  }
+
+  if (isCampaignClosed && campaign) {
+    return (
+      <div className="border border-[var(--accent-camel)] bg-[var(--bg-band)]/75 px-4 py-3 text-xs text-[var(--ink-main)]">
+        「{campaign.name}」目前已截單送印中，暫停繼續加單；如需詢問請聯繫官方 LINE@。
       </div>
     );
   }
@@ -107,7 +121,7 @@ export function AddToBagControl({
           className="flex-1 min-w-[180px] inline-flex items-center justify-center gap-2 rounded-full border border-[var(--ink-main)] bg-[var(--accent-butter)] px-6 py-3 text-xs tracking-[0.16em] text-[var(--ink-main)] transition hover:bg-[var(--ink-main)] hover:text-[var(--bg-canvas)] cursor-pointer"
         >
           <IconBag className="h-4 w-4" />
-          <span>加入購物提籃</span>
+          <span>{campaign ? "加入檔期累單提籃" : "加入購物提籃"}</span>
         </button>
       </div>
     </div>

@@ -17,7 +17,17 @@ interface TrackedOrder {
     product_title: string;
     quantity: number;
     unit_price: number;
+    custom_note?: string;
   }>;
+  campaignBatch?: {
+    campaignName: string;
+    campaignStatus: string;
+    orderCount: number;
+    allOrderNos: string[];
+    combinedSubtotal: number;
+    freeShippingThreshold: number;
+    combinedItems: Array<{ title: string; quantity: number; unitPrice: number }>;
+  } | null;
 }
 
 export default function TrackOrderPage() {
@@ -196,6 +206,44 @@ export default function TrackOrderPage() {
                     <span>NT$ {(item.unit_price * item.quantity).toLocaleString("zh-TW")}</span>
                   </div>
                 ))}
+              </div>
+            )}
+            {result.campaignBatch && (
+              <div className="border border-[var(--ink-main)] bg-[var(--accent-butter)]/35 p-4 space-y-2.5 text-xs">
+                <div className="font-bold text-[var(--ink-main)]">
+                  【{result.campaignBatch.campaignName}】您的本檔期累計總覽（共{" "}
+                  {result.campaignBatch.orderCount} 筆加單）
+                </div>
+                <div className="text-[var(--ink-muted)]">
+                  包含單號：{result.campaignBatch.allOrderNos.join("、")}
+                </div>
+                <div className="space-y-1 border-t border-[var(--line-soft)] pt-2">
+                  {result.campaignBatch.combinedItems.map((ci, idx) => (
+                    <div key={idx} className="flex justify-between text-[var(--ink-main)]">
+                      <span>
+                        ・{ci.title} × {ci.quantity}
+                      </span>
+                      <span>NT$ {(ci.unitPrice * ci.quantity).toLocaleString("zh-TW")}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex justify-between border-t border-[var(--line-soft)] pt-2 font-bold text-[var(--ink-main)]">
+                  <span>本檔期累計商品金額</span>
+                  <span>
+                    NT$ {result.campaignBatch.combinedSubtotal.toLocaleString("zh-TW")}
+                  </span>
+                </div>
+                {result.campaignBatch.freeShippingThreshold < 999999 && (
+                  <div className="text-[var(--ink-muted)]">
+                    {result.campaignBatch.combinedSubtotal >=
+                    result.campaignBatch.freeShippingThreshold
+                      ? "已達本檔期免運門檻！"
+                      : `再加購 NT$ ${(
+                          result.campaignBatch.freeShippingThreshold -
+                          result.campaignBatch.combinedSubtotal
+                        ).toLocaleString("zh-TW")} 即可達免運門檻`}
+                  </div>
+                )}
               </div>
             )}
           </div>
