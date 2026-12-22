@@ -8,9 +8,19 @@ export function SheepCelebration() {
   const [visibleKey, setVisibleKey] = useState(0);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
+  // 預先載入小羊圖片，確保點擊結帳當下 0 延遲完整播放彈跳、光暈與金幣彩帶
+  useEffect(() => {
+    const preload = new window.Image();
+    preload.src = "/images/sheep-ingot.webp";
+  }, []);
+
   useEffect(() => {
     if (sheepTriggerId === 0) return;
-    setVisibleKey(sheepTriggerId);
+    // 留 180ms 讓結帳頁切換完成，再從頭完整播放小羊跳動＋光暈＋噴射金幣彩帶
+    const startTimer = window.setTimeout(() => {
+      setVisibleKey(sheepTriggerId);
+    }, 180);
+    return () => window.clearTimeout(startTimer);
   }, [sheepTriggerId]);
 
   useEffect(() => {
@@ -31,8 +41,8 @@ export function SheepCelebration() {
         const isCoin = i % 2 === 0;
         const size = 6 + Math.random() * 5;
         p.className = "sheep-fx-particle";
-        p.style.left = "101px";
-        p.style.top = "162px";
+        p.style.left = "106px";
+        p.style.top = "165px";
         p.style.width = `${size}px`;
         p.style.height = `${isCoin ? size : size * 0.5}px`;
         if (isCoin) {
@@ -45,8 +55,8 @@ export function SheepCelebration() {
         }
         fx.appendChild(p);
 
-        const dx = (Math.random() - 0.5) * 190;
-        const up = 70 + Math.random() * 80;
+        const dx = (Math.random() - 0.5) * 200;
+        const up = 75 + Math.random() * 85;
         p.animate(
           [
             { transform: "translate(0, 0)", easing: "ease-out" },
@@ -55,18 +65,18 @@ export function SheepCelebration() {
               offset: 0.45,
               easing: "ease-in",
             },
-            { transform: `translate(${dx}px, 50px) rotate(720deg)` },
+            { transform: `translate(${dx}px, 55px) rotate(720deg)` },
           ],
           1400 + Math.random() * 500
         ).onfinish = () => p.remove();
       }
     }
 
-    const timer = window.setTimeout(() => {
+    const endTimer = window.setTimeout(() => {
       setVisibleKey((cur) => (cur === visibleKey ? 0 : cur));
     }, 4600);
 
-    return () => window.clearTimeout(timer);
+    return () => window.clearTimeout(endTimer);
   }, [visibleKey]);
 
   if (visibleKey === 0) return null;
@@ -79,19 +89,21 @@ export function SheepCelebration() {
       aria-live="polite"
       className="no-print sheep-fx"
     >
-      <div className="sheep-fx-glow" />
-      <div className="sheep-fx-say">恭喜發財！</div>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src="/images/sheep-ingot.webp"
-        alt="抱著金元寶的小羊"
-        className="sheep-fx-img"
-      />
-      <p className="sheep-fx-thx">
-        感謝購買
-        <br />
-        請繼續填寫取貨資料
-      </p>
+      <div className="sheep-fx-stage">
+        <div className="sheep-fx-glow" />
+        <div className="sheep-fx-say">恭喜發財！</div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/images/sheep-ingot.webp"
+          alt="抱著金元寶的小羊"
+          className="sheep-fx-img"
+        />
+        <p className="sheep-fx-thx">
+          感謝購買
+          <br />
+          請繼續填寫取貨資料
+        </p>
+      </div>
     </div>
   );
 }
