@@ -167,7 +167,7 @@ async function ShopCatalog({
           })}
         </div>
 
-        <div className="flex items-center gap-3 text-xs">
+        <div className="flex shrink-0 items-center gap-4 text-xs whitespace-nowrap">
           {[
             { key: "all", label: "全部狀態" },
             { key: "in_stock", label: "僅看現貨" },
@@ -182,7 +182,7 @@ async function ShopCatalog({
               <Link
                 key={f.key}
                 href={href}
-                className={`border-b pb-0.5 tracking-[0.1em] transition ${
+                className={`shrink-0 whitespace-nowrap border-b pb-0.5 tracking-[0.1em] transition ${
                   isSelected
                     ? "border-[var(--ink-main)] text-[var(--ink-main)]"
                     : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-main)]"
