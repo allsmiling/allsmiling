@@ -131,7 +131,7 @@ export function CartDrawer() {
                     </div>
 
                     {item.customNote && (
-                      <div className="text-xs text-[var(--ink-muted)]">
+                      <div className="whitespace-pre-wrap break-words text-xs text-[var(--ink-muted)]">
                         客製備註：{item.customNote}
                       </div>
                     )}
@@ -143,37 +143,51 @@ export function CartDrawer() {
                     )}
 
                     <div className="flex items-center justify-between pt-1">
-                      <div className="inline-flex items-center border border-[var(--line-soft)] bg-[var(--bg-surface)] text-xs">
-                        <button
-                          type="button"
-                          aria-label="減少數量"
-                          onClick={() =>
-                            updateQuantity(item.productId, item.customNote, item.quantity - 1)
-                          }
-                          className="min-h-[38px] min-w-[38px] px-2.5 py-1.5 text-[var(--ink-main)] hover:bg-[var(--bg-band)] cursor-pointer"
-                        >
-                          −
-                        </button>
-                        <span className="min-w-[2.2rem] text-center text-xs font-bold">
-                          {item.quantity}
-                        </span>
-                        <button
-                          type="button"
-                          aria-label="增加數量"
-                          onClick={() =>
-                            updateQuantity(item.productId, item.customNote, item.quantity + 1)
-                          }
-                          disabled={
-                            item.quantity >=
-                            (item.maxQtyPerOrder && item.maxQtyPerOrder > 0
-                              ? Math.min(item.maxStock, item.maxQtyPerOrder)
-                              : item.maxStock)
-                          }
-                          className="min-h-[38px] min-w-[38px] px-2.5 py-1.5 text-[var(--ink-main)] hover:bg-[var(--bg-band)] disabled:opacity-40 cursor-pointer"
-                        >
-                          ＋
-                        </button>
-                      </div>
+                      {item.customNotePerItem ? (
+                        <div className="text-[11px] text-[var(--ink-muted)]">
+                          數量：<strong className="text-[var(--ink-main)]">{item.quantity}</strong> 件（
+                          <Link
+                            href={`/product/${item.slug}`}
+                            onClick={closeDrawer}
+                            className="underline text-[var(--ink-main)]"
+                          >
+                            回商品頁改內容
+                          </Link>
+                          ）
+                        </div>
+                      ) : (
+                        <div className="inline-flex items-center border border-[var(--line-soft)] bg-[var(--bg-surface)] text-xs">
+                          <button
+                            type="button"
+                            aria-label="減少數量"
+                            onClick={() =>
+                              updateQuantity(item.productId, item.customNote, item.quantity - 1)
+                            }
+                            className="min-h-[38px] min-w-[38px] px-2.5 py-1.5 text-[var(--ink-main)] hover:bg-[var(--bg-band)] cursor-pointer"
+                          >
+                            −
+                          </button>
+                          <span className="min-w-[2.2rem] text-center text-xs font-bold">
+                            {item.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="增加數量"
+                            onClick={() =>
+                              updateQuantity(item.productId, item.customNote, item.quantity + 1)
+                            }
+                            disabled={
+                              item.quantity >=
+                              (item.maxQtyPerOrder && item.maxQtyPerOrder > 0
+                                ? Math.min(item.maxStock, item.maxQtyPerOrder)
+                                : item.maxStock)
+                            }
+                            className="min-h-[38px] min-w-[38px] px-2.5 py-1.5 text-[var(--ink-main)] hover:bg-[var(--bg-band)] disabled:opacity-40 cursor-pointer"
+                          >
+                            ＋
+                          </button>
+                        </div>
+                      )}
 
                       <span className="text-xs font-medium text-[var(--ink-main)]">
                         NT$ {(item.price * item.quantity).toLocaleString("zh-TW")}

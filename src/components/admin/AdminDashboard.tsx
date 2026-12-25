@@ -45,6 +45,10 @@ interface ProductFormState {
   stock: string;
   is_featured: boolean;
   allow_custom_note: boolean;
+  custom_note_label: string;
+  custom_note_placeholder: string;
+  custom_note_required: boolean;
+  custom_note_per_item: boolean;
   estimated_ship_window: string;
   care_note: string;
   description: string;
@@ -67,6 +71,10 @@ const EMPTY_FORM: ProductFormState = {
   stock: "10",
   is_featured: false,
   allow_custom_note: false,
+  custom_note_label: "",
+  custom_note_placeholder: "",
+  custom_note_required: false,
+  custom_note_per_item: false,
   estimated_ship_window: "",
   care_note: "",
   description: "",
@@ -329,6 +337,10 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
       stock: String(p.stock),
       is_featured: p.is_featured,
       allow_custom_note: p.allow_custom_note,
+      custom_note_label: p.custom_note_label ?? "",
+      custom_note_placeholder: p.custom_note_placeholder ?? "",
+      custom_note_required: Boolean(p.custom_note_required),
+      custom_note_per_item: Boolean(p.custom_note_per_item),
       estimated_ship_window: p.estimated_ship_window,
       care_note: p.care_note,
       description: p.description,
@@ -413,6 +425,10 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
       stock: stockNum,
       is_featured: form.is_featured,
       allow_custom_note: form.allow_custom_note,
+      custom_note_label: form.allow_custom_note ? form.custom_note_label.trim() : "",
+      custom_note_placeholder: form.allow_custom_note ? form.custom_note_placeholder.trim() : "",
+      custom_note_required: form.allow_custom_note ? form.custom_note_required : false,
+      custom_note_per_item: form.allow_custom_note ? form.custom_note_per_item : false,
       estimated_ship_window: form.estimated_ship_window.trim(),
       care_note: form.care_note.trim(),
       description: form.description.trim(),
@@ -491,6 +507,10 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
       stock: p.stock,
       is_featured: false,
       allow_custom_note: p.allow_custom_note,
+      custom_note_label: p.custom_note_label ?? "",
+      custom_note_placeholder: p.custom_note_placeholder ?? "",
+      custom_note_required: Boolean(p.custom_note_required),
+      custom_note_per_item: Boolean(p.custom_note_per_item),
       estimated_ship_window: p.estimated_ship_window,
       care_note: p.care_note,
       description: p.description,
@@ -1370,6 +1390,66 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
                   <span>開啟客製化備註欄</span>
                 </label>
               </div>
+
+              {form.allow_custom_note && (
+                <div className="sm:col-span-2 space-y-3 border border-[var(--accent-camel)]/50 bg-[var(--bg-band)]/45 p-3.5 text-xs">
+                  <div className="font-bold tracking-[0.06em] text-[var(--ink-main)]">
+                    此商品專屬客製化設定
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <label className="block text-[11px] text-[var(--ink-main)]">
+                        客製化欄位標題（留空顯示「客製化備註」）
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={60}
+                        value={form.custom_note_label}
+                        onChange={(e) => setForm({ ...form, custom_note_label: e.target.value })}
+                        placeholder="例：錢進「誰」家（請填寫姓氏）"
+                        className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2 text-xs outline-none focus:border-[var(--accent-camel)]"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[11px] text-[var(--ink-main)]">
+                        輸入框提示範例（選填）
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={100}
+                        value={form.custom_note_placeholder}
+                        onChange={(e) =>
+                          setForm({ ...form, custom_note_placeholder: e.target.value })
+                        }
+                        placeholder="例：請填寫姓氏，如：陳、林、王"
+                        className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2 text-xs outline-none focus:border-[var(--accent-camel)]"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-5 pt-0.5 text-[var(--ink-main)]">
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.custom_note_required}
+                        onChange={(e) =>
+                          setForm({ ...form, custom_note_required: e.target.checked })
+                        }
+                      />
+                      <span>設為必填（未填寫不可加入購物提籃）</span>
+                    </label>
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.custom_note_per_item}
+                        onChange={(e) =>
+                          setForm({ ...form, custom_note_per_item: e.target.checked })
+                        }
+                      />
+                      <span>多件各自填寫（例：買 5 張自動展開第 1～5 件輸入框）</span>
+                    </label>
+                  </div>
+                </div>
+              )}
             </div>
 
             {formError && (

@@ -24,6 +24,24 @@ const SHIPPING_LABELS: Record<ShippingMethod, string> = {
   post: "郵寄包裹（填地址＋選付款）",
 };
 
+const CHECKOUT_PROFILE_KEY = "all_smiling_checkout_profile_v1";
+
+interface SavedCheckoutProfile {
+  customerName: string;
+  customerPhone: string;
+  customerLineName: string;
+  customerEmail: string;
+  shippingMethod?: ShippingMethod;
+  postPayment?: PostPaymentMethod;
+  city?: string;
+  district?: string;
+  postalCode?: string;
+  addressDetail?: string;
+  invoiceType?: InvoiceType;
+  invoiceTaxId?: string;
+  invoiceTitle?: string;
+}
+
 interface OrderSuccessData {
   orderNo: string;
   campaignName?: string | null;
@@ -72,12 +90,93 @@ export default function CheckoutPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [orderResult, setOrderResult] = useState<OrderSuccessData | null>(null);
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
+  const [profileRestored, setProfileRestored] = useState(false);
 
   const hasInStock = items.some((i) => i.status === "in_stock");
   const hasPreorder = items.some((i) => i.status === "preorder");
   const hasMixedOrder = hasInStock && hasPreorder;
   const activeCampaignItem = items.find((i) => Boolean(i.campaignId));
   const isCampaignBatch = Boolean(activeCampaignItem);
+
+  // 載入上次儲存的訂購人資料，讓分次下單／檔期加單免重打
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        const raw = localStorage.getItem(CHECKOUT_PROFILE_KEY);
+        if (!raw) return;
+        const saved = JSON.parse(raw) as Partial<SavedCheckoutProfile>;
+        if (!saved || typeof saved !== "object") return;
+        let restoredAny = false;
+        if (typeof saved.customerName === "string" && saved.customerName) {
+          setCustomerName(saved.customerName);
+          restoredAny = true;
+        }
+        if (typeof saved.customerPhone === "string" && saved.customerPhone) {
+          setCustomerPhone(saved.customerPhone);
+          restoredAny = true;
+        }
+        if (typeof saved.customerLineName === "string" && saved.customerLineName) {
+          setCustomerLineName(saved.customerLineName);
+          restoredAny = true;
+        }
+        if (typeof saved.customerEmail === "string" && saved.customerEmail) {
+          setCustomerEmail(saved.customerEmail);
+        }
+        if (
+          saved.shippingMethod === "711_myship" ||
+          saved.shippingMethod === "fami_good" ||
+          saved.shippingMethod === "post"
+        ) {
+          setShippingMethod(saved.shippingMethod);
+        }
+        if (
+          saved.postPayment === "line_pay" ||
+          saved.postPayment === "jkopay" ||
+          saved.postPayment === "atm"
+        ) {
+          setPostPayment(saved.postPayment);
+        }
+        if (typeof saved.city === "string" && TW_ADDRESS_DATA[saved.city]) {
+          setCity(saved.city);
+          const distList = TW_ADDRESS_DATA[saved.city] ?? [];
+          const matchedDist = distList.find((d) => d.name === saved.district);
+          if (matchedDist) {
+            setDistrict(matchedDist.name);
+            setPostalCode(matchedDist.zip);
+          }
+        }
+        if (typeof saved.addressDetail === "string" && saved.addressDetail) {
+          setAddressDetail(saved.addressDetail);
+        }
+        if (saved.invoiceType === "two_part" || saved.invoiceType === "three_part") {
+          setInvoiceType(saved.invoiceType);
+        }
+        if (typeof saved.invoiceTaxId === "string" && saved.invoiceTaxId) {
+          setInvoiceTaxId(saved.invoiceTaxId);
+        }
+        if (typeof saved.invoiceTitle === "string" && saved.invoiceTitle) {
+          setInvoiceTitle(saved.invoiceTitle);
+        }
+        if (restoredAny) {
+          setProfileRestored(true);
+        }
+      } catch {
+        // ignore corrupted storage
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  // 關鍵修復：只要購物提籃有新商品，立即清除上一筆訂單完成畫面（避免 Next.js 頁面快取殘留舊單）
+  useEffect(() => {
+    if (items.length === 0 || !orderResult) return;
+    const timer = setTimeout(() => {
+      setOrderResult(null);
+      setCopyStatus("idle");
+      setErrorMsg(null);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [items.length, orderResult]);
 
   // 若目前選取的取貨方式已被後台關閉，自動切回第一個開放的取貨方式
   useEffect(() => {
@@ -289,8 +388,35 @@ export default function CheckoutPage() {
         summaryText,
         oaMessageText,
       });
+      setCopyStatus("idle");
+      setCustomerNote("");
       try {
         localStorage.setItem("all_smiling_last_order_no", data.orderNo);
+        const profileToSave: SavedCheckoutProfile = {
+          customerName: customerName.trim(),
+          customerPhone: cleanPhone,
+          customerLineName: customerLineName.trim(),
+          customerEmail: customerEmail.trim(),
+          shippingMethod,
+          postPayment,
+          ...(shippingMethod === "post"
+            ? {
+                city,
+                district,
+                postalCode,
+                addressDetail: addressDetail.trim(),
+              }
+            : {}),
+          invoiceType,
+          ...(invoiceType === "three_part"
+            ? {
+                invoiceTaxId: cleanTaxId,
+                invoiceTitle: invoiceTitle.trim(),
+              }
+            : {}),
+        };
+        localStorage.setItem(CHECKOUT_PROFILE_KEY, JSON.stringify(profileToSave));
+        setProfileRestored(true);
       } catch {
         // ignore
       }
@@ -309,7 +435,25 @@ export default function CheckoutPage() {
     setCopyStatus(ok ? "copied" : "failed");
   }
 
-  if (orderResult) {
+  function handleClearSavedProfile() {
+    setCustomerName("");
+    setCustomerPhone("");
+    setCustomerLineName("");
+    setCustomerEmail("");
+    setAddressDetail("");
+    setInvoiceType("two_part");
+    setInvoiceTaxId("");
+    setInvoiceTitle("");
+    setCustomerNote("");
+    setProfileRestored(false);
+    try {
+      localStorage.removeItem(CHECKOUT_PROFILE_KEY);
+    } catch {
+      // ignore
+    }
+  }
+
+  if (orderResult && items.length === 0) {
     return (
       <div className="mx-auto max-w-2xl px-5 py-14 sm:px-8 sm:py-20 space-y-8">
         <div className="border border-[var(--line-soft)] bg-[var(--bg-surface)] p-7 sm:p-10 space-y-6">
@@ -376,6 +520,17 @@ export default function CheckoutPage() {
               </span>
               <IconArrowRight className="h-3.5 w-3.5" />
             </a>
+            <Link
+              href="/shop"
+              onClick={() => {
+                setOrderResult(null);
+                setCopyStatus("idle");
+              }}
+              className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-5 py-3 text-xs tracking-[0.12em] text-[var(--ink-main)] hover:border-[var(--ink-main)]"
+            >
+              <span>繼續逛逛／再下一筆</span>
+              <IconArrowRight className="h-3.5 w-3.5" />
+            </Link>
           </div>
 
           <div className="pt-2 text-xs text-[var(--ink-muted)]">
@@ -438,9 +593,23 @@ export default function CheckoutPage() {
 
           {/* 1. 訂購人資料 */}
           <section className="border border-[var(--line-soft)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-4">
-            <h2 className="font-editorial text-base tracking-[0.1em] text-[var(--ink-main)]">
-              01 / 訂購人資料
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-editorial text-base tracking-[0.1em] text-[var(--ink-main)]">
+                01 / 訂購人資料
+              </h2>
+              {profileRestored && (
+                <div className="flex items-center gap-2 text-[11px] text-[var(--ink-muted)]">
+                  <span>已自動帶入上次訂購資料</span>
+                  <button
+                    type="button"
+                    onClick={handleClearSavedProfile}
+                    className="underline text-[var(--ink-main)] hover:text-[var(--accent-cny)] cursor-pointer"
+                  >
+                    清除改填
+                  </button>
+                </div>
+              )}
+            </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <label className="block text-xs text-[var(--ink-main)]">真實姓名 *</label>

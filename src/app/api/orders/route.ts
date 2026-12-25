@@ -121,6 +121,13 @@ function mapRpcError(message: string): { status: number; error: string } {
     const cap = message.slice("MAX_TOTAL_QTY:".length);
     return { status: 400, error: `單筆訂單總件數上限為 ${cap} 件。` };
   }
+  if (message.startsWith("CUSTOM_NOTE_REQUIRED:")) {
+    const title = message.slice("CUSTOM_NOTE_REQUIRED:".length) || "此商品";
+    return {
+      status: 400,
+      error: `「${title}」為客製化商品，請返回商品頁填寫客製內容後再送出。`,
+    };
+  }
   if (message === "EMPTY_ITEMS") {
     return { status: 400, error: "購物提籃是空的。" };
   }
@@ -233,7 +240,7 @@ export async function POST(request: Request) {
   const sanitizedItems = incomingItems.map((i) => ({
     product_id: String(i.productId ?? "").trim(),
     quantity: Math.floor(Number(i.quantity) || 0),
-    custom_note: String(i.customNote ?? "").trim().slice(0, 120),
+    custom_note: String(i.customNote ?? "").trim().slice(0, 500),
   }));
 
   if (sanitizedItems.some((i) => !i.product_id || i.quantity <= 0)) {

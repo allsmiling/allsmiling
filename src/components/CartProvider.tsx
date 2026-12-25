@@ -43,6 +43,7 @@ export interface CartItem {
   campaignName?: string | null;
   quantity: number;
   customNote: string;
+  customNotePerItem?: boolean;
 }
 
 function getEffectiveCap(maxStock: number, maxQtyPerOrder?: number | null): number {

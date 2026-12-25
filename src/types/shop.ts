@@ -49,6 +49,10 @@ export interface ProductRow {
   preorder_close_at: string | null;
   estimated_ship_window: string;
   allow_custom_note: boolean;
+  custom_note_label?: string;
+  custom_note_placeholder?: string;
+  custom_note_required?: boolean;
+  custom_note_per_item?: boolean;
   season_tag: string;
   wish_count: number;
   created_at: string;
