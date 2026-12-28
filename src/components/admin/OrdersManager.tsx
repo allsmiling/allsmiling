@@ -8,12 +8,52 @@ import {
   SHIPPING_METHOD_LABELS,
   type OrderRow,
   type OrderStatus,
+  type PaymentMethod,
+  type ProductRow,
+  type ShippingMethod,
   type StoreSettingsRow,
 } from "@/types/shop";
 import { BRAND } from "@/lib/constants";
 import { copyTextWithFallback } from "@/lib/clipboard";
+import { TW_ADDRESS_DATA, TW_CITIES } from "@/lib/twAddress";
 import { IconClose } from "@/components/Icons";
 import { SmilingLoader } from "@/components/SmilingLoader";
+
+interface EditableOrderItem {
+  localKey: string;
+  id?: string;
+  product_id: string | null;
+  product_title: string;
+  product_status_snapshot: "in_stock" | "preorder";
+  unit_price: number;
+  quantity: number;
+  originalQuantity: number;
+  custom_note: string;
+}
+
+interface OrderEditDraft {
+  orderId: string;
+  orderNo: string;
+  campaignId: string | null;
+  customer_name: string;
+  customer_phone: string;
+  customer_line_name: string;
+  customer_email: string;
+  shipping_method: ShippingMethod;
+  payment_method: PaymentMethod;
+  shipping_postal_code: string;
+  shipping_city: string;
+  shipping_district: string;
+  shipping_address: string;
+  invoice_type: "two_part" | "three_part";
+  invoice_tax_id: string;
+  invoice_title: string;
+  customer_note: string;
+  shipping_fee: string;
+  syncStock: boolean;
+  items: EditableOrderItem[];
+  removedItems: Array<{ id: string; product_id: string | null; originalQuantity: number }>;
+}
 
 interface OrdersManagerProps {
   supabase: SupabaseClient;
@@ -107,6 +147,13 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
   const [printOrders, setPrintOrders] = useState<OrderRow[]>([]);
   const [batchToolsOpen, setBatchToolsOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<OrderEditDraft | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [catalogProducts, setCatalogProducts] = useState<
+    Array<Pick<ProductRow, "id" | "title" | "price" | "status" | "stock">>
+  >([]);
+  const [selectedAddProductId, setSelectedAddProductId] = useState("");
 
   const loadOrders = useCallback(async () => {
     setLoading(true);
@@ -274,6 +321,334 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     );
+  }
+
+  async function openOrderEditor(order: OrderRow) {
+    setEditError(null);
+    setSelectedAddProductId("");
+    const defaultCity = order.shipping_city && TW_ADDRESS_DATA[order.shipping_city]
+      ? order.shipping_city
+      : "臺北市";
+    const distList = TW_ADDRESS_DATA[defaultCity] ?? [];
+    const matchedDist = distList.find((d) => d.name === order.shipping_district) ?? distList[0];
+
+    setEditDraft({
+      orderId: order.id,
+      orderNo: order.order_no,
+      campaignId: order.campaign_id ?? null,
+      customer_name: order.customer_name,
+      customer_phone: order.customer_phone,
+      customer_line_name: order.customer_line_name ?? "",
+      customer_email: order.customer_email ?? "",
+      shipping_method: order.shipping_method,
+      payment_method: order.payment_method,
+      shipping_postal_code: order.shipping_postal_code ?? matchedDist?.zip ?? "106",
+      shipping_city: defaultCity,
+      shipping_district: matchedDist?.name ?? "大安區",
+      shipping_address: order.shipping_address ?? "",
+      invoice_type: order.invoice_type,
+      invoice_tax_id: order.invoice_tax_id ?? "",
+      invoice_title: order.invoice_title ?? "",
+      customer_note: order.customer_note ?? "",
+      shipping_fee: String(order.shipping_fee),
+      syncStock: true,
+      items: (order.order_items ?? []).map((it) => ({
+        localKey: it.id,
+        id: it.id,
+        product_id: it.product_id,
+        product_title: it.product_title,
+        product_status_snapshot: it.product_status_snapshot,
+        unit_price: it.unit_price,
+        quantity: it.quantity,
+        originalQuantity: it.quantity,
+        custom_note: it.custom_note ?? "",
+      })),
+      removedItems: [],
+    });
+
+    if (catalogProducts.length === 0) {
+      const { data } = await supabase
+        .from("products")
+        .select("id, title, price, status, stock")
+        .in("status", ["in_stock", "preorder", "sold_out"])
+        .order("sort_order", { ascending: true })
+        .order("created_at", { ascending: false });
+      if (data) {
+        setCatalogProducts(
+          data as Array<Pick<ProductRow, "id" | "title" | "price" | "status" | "stock">>
+        );
+      }
+    }
+  }
+
+  function handleEditShippingChange(nextMethod: ShippingMethod) {
+    setEditDraft((prev) => {
+      if (!prev) return prev;
+      const nextPayment: PaymentMethod =
+        nextMethod === "711_myship"
+          ? "myship_cod"
+          : nextMethod === "fami_good"
+            ? "fami_cod"
+            : prev.payment_method === "line_pay" ||
+                prev.payment_method === "jkopay" ||
+                prev.payment_method === "atm"
+              ? prev.payment_method
+              : "line_pay";
+      return {
+        ...prev,
+        shipping_method: nextMethod,
+        payment_method: nextPayment,
+      };
+    });
+  }
+
+  function handleRecalcEditShipping() {
+    setEditDraft((prev) => {
+      if (!prev) return prev;
+      if (prev.campaignId) {
+        return { ...prev, shipping_fee: "0" };
+      }
+      const sub = prev.items.reduce(
+        (sum, it) => sum + Math.max(0, it.unit_price) * Math.max(1, it.quantity),
+        0
+      );
+      const freeThreshold = settings?.free_shipping_threshold ?? 1500;
+      const baseFee =
+        prev.shipping_method === "711_myship"
+          ? (settings?.shipping_fee_711 ?? 38)
+          : prev.shipping_method === "fami_good"
+            ? (settings?.shipping_fee_fami ?? 39)
+            : (settings?.shipping_fee_post ?? 80);
+      return {
+        ...prev,
+        shipping_fee: String(sub >= freeThreshold ? 0 : baseFee),
+      };
+    });
+  }
+
+  function handleAddItemToDraft() {
+    setEditDraft((prev) => {
+      if (!prev) return prev;
+      const picked = catalogProducts.find((p) => p.id === selectedAddProductId);
+      const nextItem: EditableOrderItem = picked
+        ? {
+            localKey: `new-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            product_id: picked.id,
+            product_title: picked.title,
+            product_status_snapshot: picked.status === "preorder" ? "preorder" : "in_stock",
+            unit_price: picked.price,
+            quantity: 1,
+            originalQuantity: 0,
+            custom_note: "",
+          }
+        : {
+            localKey: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            product_id: null,
+            product_title: "",
+            product_status_snapshot: "in_stock",
+            unit_price: 0,
+            quantity: 1,
+            originalQuantity: 0,
+            custom_note: "",
+          };
+      return {
+        ...prev,
+        items: [...prev.items, nextItem],
+      };
+    });
+    setSelectedAddProductId("");
+  }
+
+  function handleRemoveDraftItem(localKey: string) {
+    setEditDraft((prev) => {
+      if (!prev) return prev;
+      const target = prev.items.find((i) => i.localKey === localKey);
+      if (!target) return prev;
+      return {
+        ...prev,
+        items: prev.items.filter((i) => i.localKey !== localKey),
+        removedItems: target.id
+          ? [
+              ...prev.removedItems,
+              {
+                id: target.id,
+                product_id: target.product_id,
+                originalQuantity: target.originalQuantity,
+              },
+            ]
+          : prev.removedItems,
+      };
+    });
+  }
+
+  async function handleSaveOrderEdit() {
+    if (!editDraft) return;
+    setEditError(null);
+
+    const name = editDraft.customer_name.trim();
+    const halfPhone = editDraft.customer_phone.normalize("NFKC").replace(/\D/g, "");
+    const cleanPhone =
+      halfPhone.startsWith("8869") && halfPhone.length === 12
+        ? `0${halfPhone.slice(3)}`
+        : halfPhone;
+    const lineName = editDraft.customer_line_name.trim();
+
+    if (!name) {
+      setEditError("請填寫訂購人姓名。");
+      return;
+    }
+    if (cleanPhone.length < 9 || cleanPhone.length > 10) {
+      setEditError("請填寫正確的台灣手機號碼（9～10 碼數字）。");
+      return;
+    }
+    if (editDraft.shipping_method === "post" && !editDraft.shipping_address.trim()) {
+      setEditError("選擇郵寄包裹時，請填寫完整街道地址。");
+      return;
+    }
+    const cleanTaxId = editDraft.invoice_tax_id.normalize("NFKC").replace(/\D/g, "");
+    if (editDraft.invoice_type === "three_part") {
+      if (!/^\d{8}$/.test(cleanTaxId) || !editDraft.invoice_title.trim()) {
+        setEditError("三聯式手寫發票請填寫 8 碼統一編號與公司抬頭。");
+        return;
+      }
+    }
+    if (editDraft.items.length === 0) {
+      setEditError("訂單至少需保留 1 個品項；若要整筆作廢，請改將訂單狀態切換為「已取消」。");
+      return;
+    }
+    if (editDraft.items.some((i) => !i.product_title.trim() || i.quantity < 1 || i.unit_price < 0)) {
+      setEditError("請確認每個品項都有名稱、數量至少為 1，且單價不可小於 0。");
+      return;
+    }
+
+    const parsedShippingFee = Math.max(0, Number.parseInt(editDraft.shipping_fee, 10) || 0);
+    const nextSubtotal = editDraft.items.reduce(
+      (sum, it) => sum + Math.floor(it.unit_price) * Math.floor(it.quantity),
+      0
+    );
+    const nextTotal = nextSubtotal + parsedShippingFee;
+
+    setSavingEdit(true);
+    try {
+      // 1. 刪除已移除的明細
+      if (editDraft.removedItems.length > 0) {
+        const removeIds = editDraft.removedItems.map((r) => r.id);
+        const { error: delErr } = await supabase
+          .from("order_items")
+          .delete()
+          .in("id", removeIds);
+        if (delErr) {
+          setEditError(`刪除品項失敗：${delErr.message}`);
+          return;
+        }
+      }
+
+      // 2. 更新既有明細 / 新增品項
+      for (const item of editDraft.items) {
+        if (item.id) {
+          const { error: updItemErr } = await supabase
+            .from("order_items")
+            .update({
+              product_title: item.product_title.trim(),
+              product_status_snapshot: item.product_status_snapshot,
+              unit_price: Math.floor(item.unit_price),
+              quantity: Math.floor(item.quantity),
+              custom_note: item.custom_note.trim().slice(0, 500),
+            })
+            .eq("id", item.id);
+          if (updItemErr) {
+            setEditError(`更新品項「${item.product_title}」失敗：${updItemErr.message}`);
+            return;
+          }
+        } else {
+          const { error: insItemErr } = await supabase.from("order_items").insert({
+            order_id: editDraft.orderId,
+            product_id: item.product_id,
+            product_title: item.product_title.trim(),
+            product_status_snapshot: item.product_status_snapshot,
+            unit_price: Math.floor(item.unit_price),
+            quantity: Math.floor(item.quantity),
+            custom_note: item.custom_note.trim().slice(0, 500),
+          });
+          if (insItemErr) {
+            setEditError(`新增品項「${item.product_title}」失敗：${insItemErr.message}`);
+            return;
+          }
+        }
+      }
+
+      // 3. 若勾選同步更新商品庫存，依各商品數量差額調整庫存
+      if (editDraft.syncStock) {
+        const deltaByProductId = new Map<string, number>();
+        for (const item of editDraft.items) {
+          if (!item.product_id) continue;
+          const diff = Math.floor(item.quantity) - item.originalQuantity;
+          if (diff !== 0) {
+            deltaByProductId.set(
+              item.product_id,
+              (deltaByProductId.get(item.product_id) ?? 0) + diff
+            );
+          }
+        }
+        for (const rem of editDraft.removedItems) {
+          if (!rem.product_id) continue;
+          deltaByProductId.set(
+            rem.product_id,
+            (deltaByProductId.get(rem.product_id) ?? 0) - rem.originalQuantity
+          );
+        }
+
+        for (const [prodId, qtyAddedToOrder] of deltaByProductId.entries()) {
+          if (qtyAddedToOrder === 0) continue;
+          const { data: prodRow } = await supabase
+            .from("products")
+            .select("stock, status")
+            .eq("id", prodId)
+            .maybeSingle();
+          if (prodRow) {
+            const nextStock = Math.max(0, (prodRow.stock as number) - qtyAddedToOrder);
+            await supabase.from("products").update({ stock: nextStock }).eq("id", prodId);
+          }
+        }
+      }
+
+      // 4. 更新訂單主表
+      const isPost = editDraft.shipping_method === "post";
+      const isThreePart = editDraft.invoice_type === "three_part";
+      const { error: updOrderErr } = await supabase
+        .from("orders")
+        .update({
+          customer_name: name,
+          customer_phone: cleanPhone,
+          customer_line_name: lineName,
+          customer_email: editDraft.customer_email.trim(),
+          shipping_method: editDraft.shipping_method,
+          payment_method: editDraft.payment_method,
+          shipping_postal_code: isPost ? editDraft.shipping_postal_code : null,
+          shipping_city: isPost ? editDraft.shipping_city : null,
+          shipping_district: isPost ? editDraft.shipping_district : null,
+          shipping_address: isPost ? editDraft.shipping_address.trim() : null,
+          invoice_type: editDraft.invoice_type,
+          invoice_tax_id: isThreePart ? cleanTaxId : null,
+          invoice_title: isThreePart ? editDraft.invoice_title.trim() : null,
+          customer_note: editDraft.customer_note.trim().slice(0, 200),
+          subtotal: nextSubtotal,
+          shipping_fee: parsedShippingFee,
+          total_amount: nextTotal,
+        })
+        .eq("id", editDraft.orderId);
+
+      if (updOrderErr) {
+        setEditError(`更新訂單資料失敗：${updOrderErr.message}`);
+        return;
+      }
+
+      showToast(`訂單 ${editDraft.orderNo} 已手動更新完成（總金額 NT$ ${nextTotal.toLocaleString("zh-TW")}）`);
+      setEditDraft(null);
+      await loadOrders();
+    } finally {
+      setSavingEdit(false);
+    }
   }
 
   async function handleMergeSelected() {
@@ -895,6 +1270,16 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
                         ))}
                       </select>
                     )}
+                    {order.status !== "cancelled" && order.status !== "expired" && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void openOrderEditor(order)}
+                        className="border border-[var(--accent-camel)] bg-[var(--accent-butter)]/60 px-2.5 py-1 text-xs text-[var(--ink-main)] hover:bg-[var(--accent-butter)] disabled:opacity-50 cursor-pointer"
+                      >
+                        手動編輯
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setPrintOrders([order])}
@@ -1062,6 +1447,477 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
           })
         )}
       </div>
+
+      {/* 手動編輯訂單視窗 */}
+      {editDraft && (
+        <div
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3 sm:p-5"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !savingEdit) setEditDraft(null);
+          }}
+        >
+          <div className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto border border-[var(--line-soft)] bg-[var(--bg-canvas)] p-5 sm:p-6 space-y-5 shadow-xl">
+            <div className="flex items-center justify-between border-b border-[var(--line-soft)] pb-3">
+              <div>
+                <div className="text-[10px] tracking-[0.2em] text-[var(--accent-camel)] uppercase">
+                  EDIT ORDER
+                </div>
+                <h3 className="font-editorial text-base tracking-[0.08em] text-[var(--ink-main)]">
+                  手動編輯訂單：{editDraft.orderNo}
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label="關閉編輯視窗"
+                disabled={savingEdit}
+                onClick={() => setEditDraft(null)}
+                className="p-1.5 text-[var(--ink-muted)] hover:text-[var(--ink-main)] cursor-pointer"
+              >
+                <IconClose className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* 1. 訂購人與取貨資料 */}
+            <div className="space-y-3 border border-[var(--line-soft)] bg-[var(--bg-surface)] p-4 text-xs">
+              <div className="font-bold text-[var(--ink-main)]">訂購人與取貨資料</div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <label className="block text-[11px] text-[var(--ink-muted)]">訂購人姓名 *</label>
+                  <input
+                    type="text"
+                    value={editDraft.customer_name}
+                    onChange={(e) =>
+                      setEditDraft({ ...editDraft, customer_name: e.target.value })
+                    }
+                    className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs outline-none focus:border-[var(--accent-camel)]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-[11px] text-[var(--ink-muted)]">手機號碼 *</label>
+                  <input
+                    type="tel"
+                    value={editDraft.customer_phone}
+                    onChange={(e) =>
+                      setEditDraft({ ...editDraft, customer_phone: e.target.value })
+                    }
+                    className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs outline-none focus:border-[var(--accent-camel)]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-[11px] text-[var(--ink-muted)]">LINE 顯示名稱</label>
+                  <input
+                    type="text"
+                    value={editDraft.customer_line_name}
+                    onChange={(e) =>
+                      setEditDraft({ ...editDraft, customer_line_name: e.target.value })
+                    }
+                    className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs outline-none focus:border-[var(--accent-camel)]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-[11px] text-[var(--ink-muted)]">取貨方式</label>
+                  <select
+                    value={editDraft.shipping_method}
+                    onChange={(e) => handleEditShippingChange(e.target.value as ShippingMethod)}
+                    className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs outline-none"
+                  >
+                    <option value="711_myship">7-11 賣貨便</option>
+                    <option value="fami_good">全家好賣+</option>
+                    <option value="post">郵寄包裹</option>
+                  </select>
+                </div>
+              </div>
+
+              {editDraft.shipping_method === "post" && (
+                <div className="space-y-2.5 border-t border-[var(--line-soft)] pt-3">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    <div className="space-y-1">
+                      <label className="block text-[11px] text-[var(--ink-muted)]">郵寄付款方式</label>
+                      <select
+                        value={editDraft.payment_method}
+                        onChange={(e) =>
+                          setEditDraft({
+                            ...editDraft,
+                            payment_method: e.target.value as PaymentMethod,
+                          })
+                        }
+                        className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs outline-none"
+                      >
+                        <option value="line_pay">LINE Pay</option>
+                        <option value="jkopay">街口支付</option>
+                        <option value="atm">ATM 轉帳</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[11px] text-[var(--ink-muted)]">縣市</label>
+                      <select
+                        value={editDraft.shipping_city}
+                        onChange={(e) => {
+                          const nextCity = e.target.value;
+                          const list = TW_ADDRESS_DATA[nextCity] ?? [];
+                          setEditDraft({
+                            ...editDraft,
+                            shipping_city: nextCity,
+                            shipping_district: list[0]?.name ?? "",
+                            shipping_postal_code: list[0]?.zip ?? "",
+                          });
+                        }}
+                        className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs outline-none"
+                      >
+                        {TW_CITIES.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[11px] text-[var(--ink-muted)]">鄉鎮市區</label>
+                      <select
+                        value={editDraft.shipping_district}
+                        onChange={(e) => {
+                          const nextDist = e.target.value;
+                          const found = (TW_ADDRESS_DATA[editDraft.shipping_city] ?? []).find(
+                            (d) => d.name === nextDist
+                          );
+                          setEditDraft({
+                            ...editDraft,
+                            shipping_district: nextDist,
+                            shipping_postal_code: found?.zip ?? editDraft.shipping_postal_code,
+                          });
+                        }}
+                        className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs outline-none"
+                      >
+                        {(TW_ADDRESS_DATA[editDraft.shipping_city] ?? []).map((d) => (
+                          <option key={d.name} value={d.name}>
+                            {d.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[11px] text-[var(--ink-muted)]">詳細地址 *</label>
+                    <input
+                      type="text"
+                      value={editDraft.shipping_address}
+                      onChange={(e) =>
+                        setEditDraft({ ...editDraft, shipping_address: e.target.value })
+                      }
+                      className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-2.5 border-t border-[var(--line-soft)] pt-3 sm:grid-cols-3">
+                <div className="space-y-1">
+                  <label className="block text-[11px] text-[var(--ink-muted)]">發票種類</label>
+                  <select
+                    value={editDraft.invoice_type}
+                    onChange={(e) =>
+                      setEditDraft({
+                        ...editDraft,
+                        invoice_type: e.target.value as "two_part" | "three_part",
+                      })
+                    }
+                    className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs outline-none"
+                  >
+                    <option value="two_part">二聯手寫發票</option>
+                    <option value="three_part">三聯手寫發票</option>
+                  </select>
+                </div>
+                {editDraft.invoice_type === "three_part" && (
+                  <>
+                    <div className="space-y-1">
+                      <label className="block text-[11px] text-[var(--ink-muted)]">統一編號 *</label>
+                      <input
+                        type="text"
+                        maxLength={8}
+                        value={editDraft.invoice_tax_id}
+                        onChange={(e) =>
+                          setEditDraft({
+                            ...editDraft,
+                            invoice_tax_id: e.target.value.normalize("NFKC").replace(/\D/g, ""),
+                          })
+                        }
+                        className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[11px] text-[var(--ink-muted)]">公司抬頭 *</label>
+                      <input
+                        type="text"
+                        value={editDraft.invoice_title}
+                        onChange={(e) =>
+                          setEditDraft({ ...editDraft, invoice_title: e.target.value })
+                        }
+                        className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs outline-none"
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-[11px] text-[var(--ink-muted)]">顧客訂單備註</label>
+                <input
+                  type="text"
+                  maxLength={200}
+                  value={editDraft.customer_note}
+                  onChange={(e) =>
+                    setEditDraft({ ...editDraft, customer_note: e.target.value })
+                  }
+                  className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs outline-none"
+                />
+              </div>
+            </div>
+
+            {/* 2. 商品明細編輯 */}
+            <div className="space-y-3 border border-[var(--line-soft)] bg-[var(--bg-surface)] p-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-bold text-[var(--ink-main)]">
+                  訂購品項明細（{editDraft.items.length} 項）
+                </div>
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--ink-muted)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editDraft.syncStock}
+                    onChange={(e) =>
+                      setEditDraft({ ...editDraft, syncStock: e.target.checked })
+                    }
+                  />
+                  <span>依數量差額同步增減商品庫存</span>
+                </label>
+              </div>
+
+              <div className="space-y-3">
+                {editDraft.items.map((item, idx) => (
+                  <div
+                    key={item.localKey}
+                    className="space-y-2 border border-[var(--line-soft)] bg-[var(--bg-canvas)] p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-[var(--accent-camel)]">
+                        品項 #{idx + 1}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveDraftItem(item.localKey)}
+                        className="text-[11px] text-[var(--accent-cny)] underline cursor-pointer"
+                      >
+                        刪除此項
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                      <div className="sm:col-span-6 space-y-1">
+                        <label className="block text-[10px] text-[var(--ink-muted)]">商品名稱</label>
+                        <input
+                          type="text"
+                          value={item.product_title}
+                          onChange={(e) =>
+                            setEditDraft((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    items: prev.items.map((it) =>
+                                      it.localKey === item.localKey
+                                        ? { ...it, product_title: e.target.value }
+                                        : it
+                                    ),
+                                  }
+                                : prev
+                            )
+                          }
+                          className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs outline-none"
+                        />
+                      </div>
+                      <div className="sm:col-span-3 space-y-1">
+                        <label className="block text-[10px] text-[var(--ink-muted)]">單價 (NT$)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={item.unit_price}
+                          onChange={(e) =>
+                            setEditDraft((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    items: prev.items.map((it) =>
+                                      it.localKey === item.localKey
+                                        ? {
+                                            ...it,
+                                            unit_price: Math.max(
+                                              0,
+                                              Number.parseInt(e.target.value, 10) || 0
+                                            ),
+                                          }
+                                        : it
+                                    ),
+                                  }
+                                : prev
+                            )
+                          }
+                          className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs outline-none"
+                        />
+                      </div>
+                      <div className="sm:col-span-3 space-y-1">
+                        <label className="block text-[10px] text-[var(--ink-muted)]">數量</label>
+                        <input
+                          type="number"
+                          min={1}
+                          value={item.quantity}
+                          onChange={(e) =>
+                            setEditDraft((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    items: prev.items.map((it) =>
+                                      it.localKey === item.localKey
+                                        ? {
+                                            ...it,
+                                            quantity: Math.max(
+                                              1,
+                                              Number.parseInt(e.target.value, 10) || 1
+                                            ),
+                                          }
+                                        : it
+                                    ),
+                                  }
+                                : prev
+                            )
+                          }
+                          className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="block text-[10px] text-[var(--ink-muted)]">
+                        客製化備註（可手動修改姓氏／內容）
+                      </label>
+                      <textarea
+                        rows={2}
+                        maxLength={500}
+                        value={item.custom_note}
+                        onChange={(e) =>
+                          setEditDraft((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  items: prev.items.map((it) =>
+                                    it.localKey === item.localKey
+                                      ? { ...it, custom_note: e.target.value }
+                                      : it
+                                  ),
+                                }
+                              : prev
+                          )
+                        }
+                        placeholder="無客製備註可留空"
+                        className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs outline-none"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* 新增品項工具列 */}
+              <div className="flex flex-col gap-2 border-t border-[var(--line-soft)] pt-3 sm:flex-row sm:items-center">
+                <select
+                  value={selectedAddProductId}
+                  onChange={(e) => setSelectedAddProductId(e.target.value)}
+                  className="flex-1 border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs outline-none"
+                >
+                  <option value="">＋ 選擇既有商品加入（或留空新增自訂項目）</option>
+                  {catalogProducts.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title}（NT$ {p.price}｜庫存 {p.stock}）
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={handleAddItemToDraft}
+                  className="shrink-0 border border-[var(--ink-main)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs text-[var(--ink-main)] hover:bg-[var(--accent-butter)] cursor-pointer"
+                >
+                  ＋ 加入品項
+                </button>
+              </div>
+            </div>
+
+            {/* 3. 金額與運費結算 */}
+            <div className="space-y-2 border border-[var(--line-soft)] bg-[var(--bg-surface)] p-4 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[var(--ink-muted)]">重算商品小計</span>
+                <span className="font-medium text-[var(--ink-main)]">
+                  NT${" "}
+                  {editDraft.items
+                    .reduce((s, i) => s + i.unit_price * i.quantity, 0)
+                    .toLocaleString("zh-TW")}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[var(--ink-muted)]">運費 (NT$)</span>
+                  <button
+                    type="button"
+                    onClick={handleRecalcEditShipping}
+                    className="underline text-[11px] text-[var(--accent-camel)] cursor-pointer"
+                  >
+                    依滿額規則自動重算
+                  </button>
+                </div>
+                <input
+                  type="number"
+                  min={0}
+                  value={editDraft.shipping_fee}
+                  onChange={(e) =>
+                    setEditDraft({ ...editDraft, shipping_fee: e.target.value })
+                  }
+                  className="w-24 border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-1 text-right text-xs outline-none"
+                />
+              </div>
+              <div className="flex items-center justify-between border-t border-[var(--line-soft)] pt-2 font-editorial text-base text-[var(--ink-main)]">
+                <span>更新後應付總額</span>
+                <span>
+                  NT${" "}
+                  {(
+                    editDraft.items.reduce((s, i) => s + i.unit_price * i.quantity, 0) +
+                    Math.max(0, Number.parseInt(editDraft.shipping_fee, 10) || 0)
+                  ).toLocaleString("zh-TW")}
+                </span>
+              </div>
+            </div>
+
+            {editError && (
+              <div className="border border-[var(--accent-cny)]/40 bg-[#FAF1F0] px-3.5 py-2.5 text-xs text-[var(--accent-cny)]">
+                {editError}
+              </div>
+            )}
+
+            <div className="sticky bottom-0 flex items-center justify-end gap-2 border-t border-[var(--line-soft)] bg-[var(--bg-canvas)] pt-3 text-xs">
+              <button
+                type="button"
+                disabled={savingEdit}
+                onClick={() => setEditDraft(null)}
+                className="min-h-[40px] border border-[var(--line-soft)] px-4 py-2 text-[var(--ink-muted)] cursor-pointer"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={savingEdit}
+                onClick={() => void handleSaveOrderEdit()}
+                className="min-h-[40px] rounded-full border border-[var(--ink-main)] bg-[var(--ink-main)] px-6 py-2 tracking-[0.12em] text-[var(--bg-canvas)] disabled:opacity-50 cursor-pointer"
+              >
+                {savingEdit ? "儲存中..." : "儲存訂單變更"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* A5 個人工作室出貨單列印視窗（支援單筆與全選批次連續分頁列印） */}
       {printOrders.length > 0 && (

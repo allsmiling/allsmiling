@@ -470,7 +470,7 @@ export default function CheckoutPage() {
               <div className="mt-2 border border-[var(--ink-main)] bg-[var(--accent-butter)]/45 p-3.5 text-xs leading-relaxed text-[var(--ink-main)] space-y-1">
                 <p>
                   <strong>本檔期可持續加單：</strong>
-                  截單前只要輸入同一支手機號碼，系統都會自動幫您累計在一起，到貨後統一結算一次運費與免運！
+                  結單前只要輸入同一支手機號碼，系統都會自動幫您累計在一起，到貨後統一結算一次運費與免運！
                 </p>
                 <p>
                   若這是您本檔期<strong>第一次加單</strong>，請點下方按鈕回報官方 LINE@（{BRAND.lineAtId}）登記聯絡方式；若之前已回報過，亦可再傳一次留底。
@@ -520,6 +520,15 @@ export default function CheckoutPage() {
               </span>
               <IconArrowRight className="h-3.5 w-3.5" />
             </a>
+            <button
+              type="button"
+              onClick={() => void copySummaryText()}
+              className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-full border border-[var(--ink-main)] bg-[var(--bg-canvas)] px-5 py-3 text-xs tracking-[0.12em] text-[var(--ink-main)] hover:bg-[var(--bg-band)] cursor-pointer"
+            >
+              <span>
+                {copyStatus === "copied" ? "✓ 已複製文字，可手動貼到 LINE@" : "只複製文字（手動貼到 LINE）"}
+              </span>
+            </button>
             <Link
               href="/shop"
               onClick={() => {
@@ -533,12 +542,12 @@ export default function CheckoutPage() {
             </Link>
           </div>
 
-          <div className="pt-2 text-xs text-[var(--ink-muted)]">
-            之後隨時可憑「訂購人姓名 ＋ 下單手機」至{" "}
+          <div className="pt-2 text-xs leading-relaxed text-[var(--ink-muted)]">
+            若不小心關掉此頁或忘記回傳 LINE@，隨時可憑「訂購人姓名 ＋ 下單手機」至{" "}
             <Link href="/track" className="border-b border-[var(--ink-main)] text-[var(--ink-main)]">
               查詢訂單
             </Link>{" "}
-            追蹤製作與寄件進度（不用記訂單編號也能查）。
+            重新一鍵複製補傳，並追蹤製作與寄件進度（不用記訂單編號也能查）。
           </div>
         </div>
       </div>

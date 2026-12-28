@@ -35,10 +35,10 @@ async function ArchiveGallery() {
           <IconHeart className="h-4 w-4" />
         </div>
         <h2 className="font-editorial text-lg tracking-[0.1em] text-[var(--ink-main)]">
-          藝廊畫冊已就緒
+          過往作品陸續整理中
         </h2>
         <p className="mx-auto max-w-md text-xs leading-[1.95] text-[var(--ink-muted)]">
-          在手機後台將商品狀態切為「作品集（archive）」時，作品會自動移入這裡陳列，換季無須修改程式碼。
+          每一檔季節創作在售罄或結單後，都會陸續收錄到這裡成為品牌畫冊。歡迎先逛逛本季正在開放訂購的作品！
         </p>
         <div className="pt-2">
           <Link

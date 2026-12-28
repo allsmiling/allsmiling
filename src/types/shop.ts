@@ -23,7 +23,7 @@ export interface CampaignRow {
 
 export const CAMPAIGN_STATUS_LABELS: Record<CampaignStatus, string> = {
   open: "開放持續加單中",
-  printing: "已截單・送印製作中",
+  printing: "已結單・送印製作中",
   settling: "已到貨・統一結單出貨",
   closed: "已結案",
 };

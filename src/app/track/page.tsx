@@ -2,7 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import { BRAND } from "@/lib/constants";
-import { IconEye, IconEyeOff, IconLock } from "@/components/Icons";
+import { copyTextWithFallback } from "@/lib/clipboard";
+import { IconArrowRight, IconEye, IconEyeOff, IconLock } from "@/components/Icons";
 
 interface TrackedOrder {
   orderNo: string;
@@ -51,6 +52,56 @@ export default function TrackOrderPage() {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [results, setResults] = useState<TrackedOrder[]>([]);
+  const [copiedOrderNo, setCopiedOrderNo] = useState<string | null>(null);
+
+  function buildOrderReportText(order: TrackedOrder): { fullText: string; oaText: string } {
+    const itemLines = order.items
+      .map(
+        (i) =>
+          `・${i.product_title} × ${i.quantity}（NT$${(i.unit_price * i.quantity).toLocaleString("zh-TW")}）${
+            i.custom_note ? `［備註：${i.custom_note}］` : ""
+          }`
+      )
+      .join("\n");
+
+    const fullText = [
+      order.campaignBatch
+        ? `【兜笑了官網檔期加單｜${order.campaignBatch.campaignName}】`
+        : `【兜笑了官網訂單回報】`,
+      `單號：${order.orderNo}`,
+      `訂購人：${verifiedName}`,
+      `取貨方式：${order.shippingLabel}`,
+      `明細：\n${itemLines}`,
+      order.campaignBatch
+        ? `本筆小計：NT$ ${order.totalAmount.toLocaleString("zh-TW")}（檔期累單中，到貨統一結算運費）`
+        : `總金額：NT$ ${order.totalAmount.toLocaleString("zh-TW")}`,
+    ].join("\n");
+
+    const totalQty = order.items.reduce((s, i) => s + i.quantity, 0);
+    const compactText = [
+      order.campaignBatch
+        ? `【兜笑了官網檔期加單｜${order.campaignBatch.campaignName}】`
+        : `【兜笑了官網訂單回報】`,
+      `單號：${order.orderNo}`,
+      `訂購人：${verifiedName}`,
+      `取貨方式：${order.shippingLabel}`,
+      `共 ${totalQty} 件，金額：NT$ ${order.totalAmount.toLocaleString("zh-TW")}`,
+      `（完整明細已於官網送出，請協助對單）`,
+    ].join("\n");
+
+    return {
+      fullText,
+      oaText: encodeURIComponent(fullText).length > 1500 ? compactText : fullText,
+    };
+  }
+
+  async function handleCopyOrder(order: TrackedOrder) {
+    const { fullText } = buildOrderReportText(order);
+    const ok = await copyTextWithFallback(fullText);
+    if (ok) {
+      setCopiedOrderNo(order.orderNo);
+    }
+  }
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -246,13 +297,59 @@ export default function TrackOrderPage() {
                   <div className="border-t border-[var(--line-soft)] pt-3 space-y-1.5 text-xs">
                     <div className="text-[11px] text-[var(--ink-muted)]">訂購品項</div>
                     {order.items.map((item, idx) => (
-                      <div key={idx} className="flex justify-between text-[var(--ink-main)]">
-                        <span>
-                          {item.product_title} × {item.quantity}
-                        </span>
-                        <span>NT$ {(item.unit_price * item.quantity).toLocaleString("zh-TW")}</span>
+                      <div key={idx} className="space-y-0.5">
+                        <div className="flex justify-between text-[var(--ink-main)]">
+                          <span>
+                            {item.product_title} × {item.quantity}
+                          </span>
+                          <span>NT$ {(item.unit_price * item.quantity).toLocaleString("zh-TW")}</span>
+                        </div>
+                        {item.custom_note && (
+                          <div className="text-[11px] text-[var(--accent-camel)]">
+                            客製備註：{item.custom_note}
+                          </div>
+                        )}
                       </div>
                     ))}
+                  </div>
+                )}
+
+                {order.status !== "cancelled" && order.status !== "expired" && (
+                  <div
+                    className={`border-t border-[var(--line-soft)] pt-3 space-y-2 ${
+                      order.status === "pending_confirm"
+                        ? "bg-[var(--accent-butter)]/35 -mx-5 px-5 py-3 border-b"
+                        : ""
+                    }`}
+                  >
+                    {order.status === "pending_confirm" && (
+                      <div className="text-[11px] font-medium text-[var(--ink-main)]">
+                        尚未完成 LINE@ 回報？點下方按鈕即可重新複製並補傳給官方 LINE@：
+                      </div>
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      <a
+                        href={`https://line.me/R/oaMessage/${BRAND.lineAtId}/?${encodeURIComponent(
+                          buildOrderReportText(order).oaText
+                        )}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={() => void handleCopyOrder(order)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[var(--ink-main)] bg-[var(--accent-butter)] px-4 py-2 text-xs font-bold text-[var(--ink-main)] hover:bg-[var(--ink-main)] hover:text-[var(--bg-canvas)]"
+                      >
+                        <span>補傳訂單至官方 LINE@</span>
+                        <IconArrowRight className="h-3.5 w-3.5" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyOrder(order)}
+                        className="inline-flex items-center justify-center rounded-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-4 py-2 text-xs text-[var(--ink-main)] hover:border-[var(--ink-main)] cursor-pointer"
+                      >
+                        {copiedOrderNo === order.orderNo
+                          ? "✓ 已複製訂單文字"
+                          : "僅複製訂單文字"}
+                      </button>
+                    </div>
                   </div>
                 )}
 

@@ -54,7 +54,7 @@ export function CartDrawer() {
         {/* 檔期累單或動態免運進度提示 */}
         {campaignItem ? (
           <div className="border-b border-[var(--line-soft)] bg-[var(--accent-butter)]/45 px-5 py-2.5 text-xs text-[var(--ink-main)]">
-            <strong>{campaignItem.campaignName ?? "當期檔期"}・累單中</strong>：同手機號碼可持續加單，截單到貨後統一結算運費與免運！
+            <strong>{campaignItem.campaignName ?? "當期檔期"}・累單中</strong>：同手機號碼可持續加單，結單到貨後統一結算運費與免運！
           </div>
         ) : (
           hasFreePromo && (

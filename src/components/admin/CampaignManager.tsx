@@ -70,7 +70,7 @@ export function CampaignManager({
   const [newCutoff, setNewCutoff] = useState("");
   const [newShip, setNewShip] = useState("");
   const [newNotice, setNewNotice] = useState(
-    "本檔期開放持續加單，同手機號碼下單將自動累計，截單到貨後統一結算運費與免運。"
+    "本檔期開放持續加單，同手機號碼下單將自動累計，結單到貨後統一結算運費與免運。"
   );
 
   useEffect(() => {
@@ -459,12 +459,12 @@ export function CampaignManager({
                 />
               </div>
               <div className="space-y-1">
-                <label className="block text-[var(--ink-main)]">預計截單說明</label>
+                <label className="block text-[var(--ink-main)]">預計結單說明</label>
                 <input
                   type="text"
                   value={newCutoff}
                   onChange={(e) => setNewCutoff(e.target.value)}
-                  placeholder="例：預計 1/15 截單送印"
+                  placeholder="例：預計 1/15 結單送印"
                   className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2"
                 />
               </div>

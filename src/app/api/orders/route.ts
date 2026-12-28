@@ -90,7 +90,7 @@ function mapRpcError(message: string): { status: number; error: string } {
     const campName = message.slice("CAMPAIGN_CLOSED:".length) || "目前檔期";
     return {
       status: 400,
-      error: `「${campName}」已截單送印中，暫停繼續加單；如需詢問請聯繫官方 LINE@。`,
+      error: `「${campName}」已結單送印中，暫停繼續加單；如需詢問請聯繫官方 LINE@。`,
     };
   }
   if (message.startsWith("INSUFFICIENT_STOCK:")) {

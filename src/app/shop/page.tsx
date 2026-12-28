@@ -118,7 +118,9 @@ async function ShopCatalog({
             </span>
             <strong className="text-sm">{primaryCampaign.name}</strong>
           </div>
-          {primaryCampaign.notice && <p>{primaryCampaign.notice}</p>}
+          {primaryCampaign.notice && (
+            <p>{primaryCampaign.notice.replaceAll("截單", "結單")}</p>
+          )}
           {(primaryCampaign.cutoff_note || primaryCampaign.ship_note) && (
             <p className="text-[var(--ink-muted)]">
               {[primaryCampaign.cutoff_note, primaryCampaign.ship_note]
@@ -263,7 +265,7 @@ async function ShopCatalog({
                       </span>
                       {itemCampaign && (
                         <span className="border border-[var(--ink-main)] bg-[var(--accent-butter)] px-2 py-0.5 text-[10px] tracking-[0.06em] text-[var(--ink-main)]">
-                          {itemCampaign.status === "open" ? "檔期可累單" : "檔期已截單"}
+                          {itemCampaign.status === "open" ? "檔期可累單" : "檔期已結單"}
                         </span>
                       )}
                       {item.max_qty_per_order && item.max_qty_per_order > 0 && !isSoldOut && (

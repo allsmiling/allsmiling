@@ -29,7 +29,7 @@ export function ShopQuickAddButton({
         {storePaused
           ? "暫停接單中"
           : isCampaignClosed
-            ? "本檔期已截單"
+            ? "本檔期已結單"
             : "已售罄"}
       </div>
     );

@@ -131,7 +131,7 @@ export function AddToBagControl({
   if (isCampaignClosed && campaign) {
     return (
       <div className="border border-[var(--accent-camel)] bg-[var(--bg-band)]/75 px-4 py-3 text-xs text-[var(--ink-main)]">
-        「{campaign.name}」目前已截單送印中，暫停繼續加單；如需詢問請聯繫官方 LINE@。
+        「{campaign.name}」目前已結單送印中，暫停繼續加單；如需詢問請聯繫官方 LINE@。
       </div>
     );
   }

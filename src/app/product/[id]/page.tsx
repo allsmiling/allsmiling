@@ -247,7 +247,9 @@ async function ProductDetailContent({ params }: PageProps) {
               <div className="font-bold">
                 {productCampaign.name}・{CAMPAIGN_STATUS_LABELS[productCampaign.status]}
               </div>
-              {productCampaign.notice && <div>{productCampaign.notice}</div>}
+              {productCampaign.notice && (
+                <div>{productCampaign.notice.replaceAll("截單", "結單")}</div>
+              )}
               {(productCampaign.cutoff_note || productCampaign.ship_note) && (
                 <div className="text-[var(--ink-muted)]">
                   {[productCampaign.cutoff_note, productCampaign.ship_note]
