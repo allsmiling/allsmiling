@@ -115,6 +115,8 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
   const [fee711Draft, setFee711Draft] = useState("38");
   const [feeFamiDraft, setFeeFamiDraft] = useState("39");
   const [feePostDraft, setFeePostDraft] = useState("80");
+  const [maxQtyPerItemDraft, setMaxQtyPerItemDraft] = useState("50");
+  const [maxTotalQtyDraft, setMaxTotalQtyDraft] = useState("100");
   const [enabledShippingDraft, setEnabledShippingDraft] = useState<ShippingMethod[]>([
     "711_myship",
     "fami_good",
@@ -160,6 +162,8 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
       setFee711Draft(String(s.shipping_fee_711 ?? 38));
       setFeeFamiDraft(String(s.shipping_fee_fami ?? 39));
       setFeePostDraft(String(s.shipping_fee_post ?? 80));
+      setMaxQtyPerItemDraft(String(s.max_qty_per_item ?? 50));
+      setMaxTotalQtyDraft(String(s.max_total_qty_per_order ?? 100));
       setEnabledShippingDraft(
         Array.isArray(s.enabled_shipping_methods) && s.enabled_shipping_methods.length > 0
           ? s.enabled_shipping_methods
@@ -241,6 +245,11 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
     const fee711 = Math.max(0, Number.parseInt(fee711Draft, 10) || 0);
     const feeFami = Math.max(0, Number.parseInt(feeFamiDraft, 10) || 0);
     const feePost = Math.max(0, Number.parseInt(feePostDraft, 10) || 0);
+    const maxQtyPerItem = Math.max(1, Number.parseInt(maxQtyPerItemDraft, 10) || 20);
+    const maxTotalQty = Math.max(
+      maxQtyPerItem,
+      Number.parseInt(maxTotalQtyDraft, 10) || maxQtyPerItem
+    );
 
     const { error } = await supabase
       .from("store_settings")
@@ -249,26 +258,32 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
         shipping_fee_711: fee711,
         shipping_fee_fami: feeFami,
         shipping_fee_post: feePost,
+        max_qty_per_item: maxQtyPerItem,
+        max_total_qty_per_order: maxTotalQty,
         enabled_shipping_methods: enabledShippingDraft,
       })
       .eq("id", 1);
 
     if (error) {
-      showToast(`更新運費設定失敗：${error.message}`);
+      showToast(`更新設定失敗：${error.message}`);
       return;
     }
 
+    setMaxQtyPerItemDraft(String(maxQtyPerItem));
+    setMaxTotalQtyDraft(String(maxTotalQty));
     setSettings({
       ...settings,
       free_shipping_threshold: freeThreshold,
       shipping_fee_711: fee711,
       shipping_fee_fami: feeFami,
       shipping_fee_post: feePost,
+      max_qty_per_item: maxQtyPerItem,
+      max_total_qty_per_order: maxTotalQty,
       enabled_shipping_methods: enabledShippingDraft,
     });
     setShippingEditorOpen(false);
     showToast(
-      `已更新取貨方式（${enabledShippingDraft.map((m) => SHIPPING_METHOD_LABELS[m]).join("／")}）與運費設定`
+      `已更新商店設定（單品上限 ${maxQtyPerItem} 件／整單上限 ${maxTotalQty} 件）`
     );
   }
 
@@ -716,7 +731,8 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
                       )
                         .map((m) => SHIPPING_METHOD_LABELS[m])
                         .join("、")}
-                      ）
+                      ｜單品上限 {settings.max_qty_per_item} 件・整單上限{" "}
+                      {settings.max_total_qty_per_order} 件）
                     </span>
                   </div>
                   <button
@@ -724,7 +740,7 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
                     onClick={() => setShippingEditorOpen((prev) => !prev)}
                     className="border border-[var(--ink-main)] bg-[var(--bg-canvas)] px-3 py-1 text-xs text-[var(--ink-main)] hover:bg-[var(--accent-butter)] cursor-pointer"
                   >
-                    {shippingEditorOpen ? "收起免運設定" : "修改免運門檻／運費"}
+                    {shippingEditorOpen ? "收起設定" : "修改取貨／運費／下單上限"}
                   </button>
                 </div>
 
@@ -816,13 +832,63 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
                       </label>
                     </div>
 
+                    <div className="space-y-2 border-t border-[var(--line-soft)] pt-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-[var(--ink-main)]">
+                          單筆下單件數上限（大戶客製可調高；個別商品有設限購如地墊 1 個仍優先套用）
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        <span className="self-center mr-1 text-[var(--ink-muted)]">快選：</span>
+                        {[
+                          { label: "防掃貨 (單品20 / 整單50)", item: "20", total: "50" },
+                          { label: "大戶友善 (單品50 / 整單100)", item: "50", total: "100" },
+                          { label: "團購大單 (單品100 / 整單200)", item: "100", total: "200" },
+                        ].map((p) => (
+                          <button
+                            key={p.label}
+                            type="button"
+                            onClick={() => {
+                              setMaxQtyPerItemDraft(p.item);
+                              setMaxTotalQtyDraft(p.total);
+                            }}
+                            className="border border-[var(--line-soft)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs hover:border-[var(--ink-main)] cursor-pointer"
+                          >
+                            {p.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <label className="space-y-1">
+                          <span className="block text-[var(--ink-main)]">單一商品單筆上限（件）</span>
+                          <input
+                            type="number"
+                            min={1}
+                            value={maxQtyPerItemDraft}
+                            onChange={(e) => setMaxQtyPerItemDraft(e.target.value)}
+                            className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-sm"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="block text-[var(--ink-main)]">整筆訂單總件數上限（件）</span>
+                          <input
+                            type="number"
+                            min={1}
+                            value={maxTotalQtyDraft}
+                            onChange={(e) => setMaxTotalQtyDraft(e.target.value)}
+                            className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-sm"
+                          />
+                        </label>
+                      </div>
+                    </div>
+
                     <div className="flex justify-end">
                       <button
                         type="button"
                         onClick={() => void saveShippingSettings()}
                         className="rounded-full bg-[var(--ink-main)] px-5 py-1.5 text-xs text-[var(--bg-canvas)] cursor-pointer"
                       >
-                        儲存運費與免運門檻
+                        儲存商店設定（取貨／運費／上限）
                       </button>
                     </div>
                   </div>
