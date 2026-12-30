@@ -73,6 +73,13 @@ export function CampaignManager({
     "本檔期開放持續加單，同手機號碼下單將自動累計，結單到貨後統一結算運費與免運。"
   );
 
+  // 編輯檔期文字表單
+  const [editOpen, setEditOpen] = useState(false);
+  const [editName, setEditName] = useState("");
+  const [editCutoff, setEditCutoff] = useState("");
+  const [editShip, setEditShip] = useState("");
+  const [editNotice, setEditNotice] = useState("");
+
   useEffect(() => {
     if (!selectedCampaignId && campaigns[0]) {
       setSelectedCampaignId(campaigns[0].id);
@@ -241,6 +248,50 @@ export function CampaignManager({
       await onCampaignsChanged();
       if (data?.id) setSelectedCampaignId(data.id);
       showToast(`已建立檔期「${name}」！上架商品時即可選擇加入此檔期`);
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  function openEditCampaign() {
+    if (!activeCampaign) return;
+    setEditName(activeCampaign.name);
+    setEditCutoff(activeCampaign.cutoff_note ?? "");
+    setEditShip(activeCampaign.ship_note ?? "");
+    setEditNotice(activeCampaign.notice ?? "");
+    setCreateOpen(false);
+    setEditOpen((prev) => !prev);
+  }
+
+  async function handleUpdateCampaignInfo(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!activeCampaign) return;
+    const name = editName.trim();
+    if (!name) {
+      showToast("請輸入檔期名稱");
+      return;
+    }
+
+    setBusyKey("edit");
+    try {
+      const { error } = await supabase
+        .from("campaigns")
+        .update({
+          name,
+          cutoff_note: editCutoff.trim(),
+          ship_note: editShip.trim(),
+          notice: editNotice.trim(),
+        })
+        .eq("id", activeCampaign.id);
+
+      if (error) {
+        showToast(`更新檔期文字失敗：${error.message}`);
+        return;
+      }
+
+      setEditOpen(false);
+      await onCampaignsChanged();
+      showToast(`已更新檔期「${name}」文字與公告`);
     } finally {
       setBusyKey(null);
     }
@@ -432,14 +483,96 @@ export function CampaignManager({
           <h2 className="font-editorial text-base text-[var(--ink-main)]">
             檔期累單與統一結單
           </h2>
-          <button
-            type="button"
-            onClick={() => setCreateOpen((prev) => !prev)}
-            className="min-h-[38px] rounded-full border border-[var(--ink-main)] bg-[var(--ink-main)] px-4 py-1 text-xs text-[var(--bg-canvas)] cursor-pointer"
-          >
-            {createOpen ? "收起新增" : "＋ 建立新檔期"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {activeCampaign && (
+              <button
+                type="button"
+                onClick={openEditCampaign}
+                className="min-h-[38px] rounded-full border border-[var(--ink-main)] bg-[var(--bg-canvas)] px-4 py-1 text-xs text-[var(--ink-main)] hover:bg-[var(--accent-butter)] cursor-pointer"
+              >
+                {editOpen ? "收起編輯" : "編輯檔期文字"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setEditOpen(false);
+                setCreateOpen((prev) => !prev);
+              }}
+              className="min-h-[38px] rounded-full border border-[var(--ink-main)] bg-[var(--ink-main)] px-4 py-1 text-xs text-[var(--bg-canvas)] cursor-pointer"
+            >
+              {createOpen ? "收起新增" : "＋ 建立新檔期"}
+            </button>
+          </div>
         </div>
+
+        {editOpen && activeCampaign && (
+          <form
+            onSubmit={(e) => void handleUpdateCampaignInfo(e)}
+            className="space-y-3 border border-[var(--accent-camel)] bg-[var(--bg-canvas)] p-4 text-xs"
+          >
+            <div className="font-bold text-[var(--ink-main)]">
+              編輯目前檔期文字（即時同步前台公告橫幅）
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="sm:col-span-2 space-y-1">
+                <label className="block text-[var(--ink-main)]">檔期名稱 *</label>
+                <input
+                  type="text"
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-[var(--ink-main)]">預計結單說明</label>
+                <input
+                  type="text"
+                  value={editCutoff}
+                  onChange={(e) => setEditCutoff(e.target.value)}
+                  placeholder="例：預計 1/15 結單送印"
+                  className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-[var(--ink-main)]">預計到貨出貨說明</label>
+                <input
+                  type="text"
+                  value={editShip}
+                  onChange={(e) => setEditShip(e.target.value)}
+                  placeholder="例：預計 1 月底到貨通知結單"
+                  className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2"
+                />
+              </div>
+              <div className="sm:col-span-2 space-y-1">
+                <label className="block text-[var(--ink-main)]">前台橫幅說明文字</label>
+                <input
+                  type="text"
+                  value={editNotice}
+                  onChange={(e) => setEditNotice(e.target.value)}
+                  className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditOpen(false)}
+                className="min-h-[38px] border border-[var(--line-soft)] px-4 py-1.5 text-xs text-[var(--ink-muted)] cursor-pointer"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                disabled={busyKey === "edit"}
+                className="min-h-[38px] rounded-full bg-[var(--ink-main)] px-5 py-1.5 text-xs text-[var(--bg-canvas)] cursor-pointer"
+              >
+                {busyKey === "edit" ? "儲存中..." : "儲存檔期文字"}
+              </button>
+            </div>
+          </form>
+        )}
 
         {createOpen && (
           <form
@@ -512,6 +645,7 @@ export function CampaignManager({
                 onChange={(e) => {
                   setSelectedCampaignId(e.target.value);
                   setSelectedBuyerPhones([]);
+                  setEditOpen(false);
                 }}
                 className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-3 py-2 text-xs"
               >
