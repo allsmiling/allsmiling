@@ -22,6 +22,7 @@ import { IconClose } from "@/components/Icons";
 import { OrdersManager } from "@/components/admin/OrdersManager";
 import { CampaignManager } from "@/components/admin/CampaignManager";
 import { PrepSummaryManager } from "@/components/admin/PrepSummaryManager";
+import { BulkUploadProductsModal } from "@/components/admin/BulkUploadProductsModal";
 import { SmilingLoader } from "@/components/SmilingLoader";
 
 interface AdminDashboardProps {
@@ -103,6 +104,7 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
   const [filterStatus, setFilterStatus] = useState<"all" | ProductStatus>("all");
 
   const [editorOpen, setEditorOpen] = useState(false);
+  const [bulkOpen, setBulkOpen] = useState(false);
   const [form, setForm] = useState<ProductFormState>(EMPTY_FORM);
   const [formError, setFormError] = useState<string | null>(null);
   const [pauseMessageDraft, setPauseMessageDraft] = useState("");
@@ -515,6 +517,8 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
       subtitle: p.subtitle,
       slug: generateSlug(p.slug),
       category: p.category,
+      tags: p.tags ?? [],
+      campaign_id: p.campaign_id ?? null,
       status: "draft",
       price: p.price,
       original_price: p.original_price ?? null,
@@ -967,13 +971,22 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
             <h2 className="font-editorial text-lg tracking-[0.1em] text-[var(--ink-main)]">
               商品列表（{visibleProducts.length}）
             </h2>
-            <button
-              type="button"
-              onClick={openNewProduct}
-              className="rounded-full border border-[var(--ink-main)] bg-[var(--ink-main)] px-5 py-2 text-xs tracking-[0.14em] text-[var(--bg-canvas)] hover:opacity-90 cursor-pointer"
-            >
-              ＋ 新增商品（拍照上傳）
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setBulkOpen(true)}
+                className="rounded-full border border-[var(--ink-main)] bg-[var(--accent-butter)] px-4 py-2 text-xs font-bold tracking-[0.1em] text-[var(--ink-main)] hover:bg-[var(--ink-main)] hover:text-[var(--bg-canvas)] transition cursor-pointer"
+              >
+                ＋ 批次多款上架（一次選多圖）
+              </button>
+              <button
+                type="button"
+                onClick={openNewProduct}
+                className="rounded-full border border-[var(--ink-main)] bg-[var(--ink-main)] px-5 py-2 text-xs tracking-[0.14em] text-[var(--bg-canvas)] hover:opacity-90 cursor-pointer"
+              >
+                ＋ 新增單件商品
+              </button>
+            </div>
           </div>
 
           {/* 狀態快速篩選 */}
@@ -1134,6 +1147,18 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
         </section>
         )}
       </div>
+
+      {/* 批次多款上架視窗（一次全選多張照片，自動壓縮去定位） */}
+      {bulkOpen && (
+        <BulkUploadProductsModal
+          supabase={supabase}
+          availableCategories={availableCategories}
+          campaigns={campaigns}
+          onClose={() => setBulkOpen(false)}
+          onCompleted={loadData}
+          showToast={showToast}
+        />
+      )}
 
       {/* 修改密碼小彈窗 */}
       {pwOpen && (
