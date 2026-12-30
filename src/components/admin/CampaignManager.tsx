@@ -31,6 +31,7 @@ interface SettledBuyerGroup {
   orders: OrderRow[];
   latestOrder: OrderRow;
   orderNos: string[];
+  campaignNames: string[];
   hasPendingConfirm: boolean;
   allShippedOrDone: boolean;
   mergedItems: Array<{
@@ -56,6 +57,7 @@ export function CampaignManager({
   const [selectedCampaignId, setSelectedCampaignId] = useState<string>(
     campaigns[0]?.id ?? ""
   );
+  const [extraCampaignIds, setExtraCampaignIds] = useState<string[]>([]);
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [onlyConfirmedForPrint, setOnlyConfirmedForPrint] = useState(false);
@@ -91,8 +93,40 @@ export function CampaignManager({
     [campaigns, selectedCampaignId]
   );
 
+  // 實際參與歸戶合併的所有檔期（主檔期 ＋ 額外勾選要一起合併的檔期）
+  const effectiveCampaignIds = useMemo(() => {
+    const validIds = new Set(campaigns.map((c) => c.id));
+    const list = [selectedCampaignId, ...extraCampaignIds].filter(
+      (id) => Boolean(id) && validIds.has(id)
+    );
+    return Array.from(new Set(list));
+  }, [campaigns, selectedCampaignId, extraCampaignIds]);
+
+  const campaignNameMap = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const c of campaigns) m.set(c.id, c.name);
+    return m;
+  }, [campaigns]);
+
+  const combinedCampaignLabel = useMemo(
+    () =>
+      effectiveCampaignIds
+        .map((id) => campaignNameMap.get(id))
+        .filter(Boolean)
+        .join(" ＋ "),
+    [effectiveCampaignIds, campaignNameMap]
+  );
+
+  function toggleExtraCampaign(id: string) {
+    if (id === selectedCampaignId) return;
+    setExtraCampaignIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+    setSelectedBuyerPhones([]);
+  }
+
   const loadCampaignOrders = useCallback(async () => {
-    if (!selectedCampaignId) {
+    if (effectiveCampaignIds.length === 0) {
       setOrders([]);
       return;
     }
@@ -100,7 +134,7 @@ export function CampaignManager({
     const { data, error } = await supabase
       .from("orders")
       .select("*, order_items(*)")
-      .eq("campaign_id", selectedCampaignId)
+      .in("campaign_id", effectiveCampaignIds)
       .not("status", "in", "(cancelled,expired)")
       .order("created_at", { ascending: true });
 
@@ -116,7 +150,7 @@ export function CampaignManager({
       setTrackingByPhone(tMap);
     }
     setLoadingOrders(false);
-  }, [supabase, selectedCampaignId, showToast]);
+  }, [supabase, effectiveCampaignIds, showToast]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -197,6 +231,14 @@ export function CampaignManager({
             : (settings?.shipping_fee_post ?? 80);
       const finalShippingFee = combinedSubtotal >= freeThreshold ? 0 : baseShip;
 
+      const groupCampaignNames = Array.from(
+        new Set(
+          list
+            .map((x) => (x.campaign_id ? campaignNameMap.get(x.campaign_id) : null))
+            .filter((n): n is string => Boolean(n))
+        )
+      );
+
       result.push({
         phone,
         name: latestOrder.customer_name,
@@ -204,6 +246,7 @@ export function CampaignManager({
         orders: list,
         latestOrder,
         orderNos: list.map((x) => x.order_no),
+        campaignNames: groupCampaignNames,
         hasPendingConfirm: list.some((x) => x.status === "pending_confirm"),
         allShippedOrDone: list.every((x) => x.status === "shipped" || x.status === "completed"),
         mergedItems: Array.from(itemMap.values()),
@@ -215,7 +258,7 @@ export function CampaignManager({
     }
 
     return result.sort((a, b) => b.orders.length - a.orders.length || b.finalTotal - a.finalTotal);
-  }, [orders, settings]);
+  }, [orders, settings, campaignNameMap]);
 
   async function handleCreateCampaign(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -371,9 +414,14 @@ export function CampaignManager({
           ? `稍後傳送全家好賣+專屬連結給您下單取貨喔！`
           : `您選擇郵寄包裹（${PAYMENT_METHOD_LABELS[latest.payment_method]}），請確認明細無誤後依下方帳號／連結完成付款並告知後五碼或截圖！`;
 
+    const campaignTitleForBuyer =
+      group.campaignNames.length > 0
+        ? group.campaignNames.join(" ＋ ")
+        : activeCampaign.name;
+
     const text = [
       `哈囉 ${group.name} 您好，這裡是兜笑了 All Smiling！`,
-      `【${activeCampaign.name}】商品已全部印製到貨，幫您自動合併本檔期共 ${group.orders.length} 筆加單（單號：${group.orderNos.join("、")}）：`,
+      `【${campaignTitleForBuyer}】商品已全部印製到貨，幫您自動合併共 ${group.orders.length} 筆加單（共 ${group.mergedItems.length} 款、總計 ${group.totalQty} 件｜單號：${group.orderNos.join("、")}）：`,
       itemLines,
       `商品小計：NT$ ${group.combinedSubtotal.toLocaleString("zh-TW")}`,
       `運費（${SHIPPING_METHOD_LABELS[latest.shipping_method]}）：${
@@ -674,19 +722,59 @@ export function CampaignManager({
             </div>
 
             {activeCampaign && (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1">
-                <span className="text-[var(--ink-muted)]">
-                  本檔期共 <strong>{buyerGroups.length}</strong> 位買家、累計{" "}
-                  <strong>{orders.length}</strong> 筆加單
-                </span>
-                <button
-                  type="button"
-                  disabled={busyKey === "archive"}
-                  onClick={() => void handleArchiveCampaign()}
-                  className="min-h-[36px] border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-3 py-1 text-xs text-[var(--ink-muted)] hover:border-[var(--ink-main)] hover:text-[var(--ink-main)] cursor-pointer"
-                >
-                  檔期結束：商品一鍵轉作品集
-                </button>
+              <div className="space-y-2.5 pt-1 text-xs">
+                {campaigns.length >= 2 && (
+                  <div className="border border-[var(--accent-camel)]/70 bg-[var(--bg-canvas)] p-3 space-y-2">
+                    <div className="font-bold text-[var(--ink-main)]">
+                      跨檔期大合併（勾選要一起合併結單的檔期，同手機自動合成 1 包・免手動併單）：
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {campaigns.map((c) => {
+                        const isPrimary = c.id === selectedCampaignId;
+                        const isChecked = effectiveCampaignIds.includes(c.id);
+                        return (
+                          <label
+                            key={c.id}
+                            className={`inline-flex min-h-[34px] items-center gap-1.5 border px-2.5 py-1 transition ${
+                              isChecked
+                                ? "border-[var(--ink-main)] bg-[var(--accent-butter)]/65 font-bold text-[var(--ink-main)]"
+                                : "border-[var(--line-soft)] bg-[var(--bg-surface)] text-[var(--ink-muted)]"
+                            } ${isPrimary ? "cursor-default" : "cursor-pointer"}`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              disabled={isPrimary}
+                              onChange={() => toggleExtraCampaign(c.id)}
+                            />
+                            <span>
+                              {c.name}
+                              {isPrimary ? "（主檔期）" : ""}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[var(--ink-muted)]">
+                    {effectiveCampaignIds.length > 1
+                      ? `跨 ${effectiveCampaignIds.length} 檔期合併（${combinedCampaignLabel}）：`
+                      : "本檔期"}
+                    共 <strong>{buyerGroups.length}</strong> 位買家、累計{" "}
+                    <strong>{orders.length}</strong> 筆加單
+                  </span>
+                  <button
+                    type="button"
+                    disabled={busyKey === "archive"}
+                    onClick={() => void handleArchiveCampaign()}
+                    className="min-h-[36px] border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-3 py-1 text-xs text-[var(--ink-muted)] hover:border-[var(--ink-main)] hover:text-[var(--ink-main)] cursor-pointer"
+                  >
+                    主檔期結束：商品一鍵轉作品集
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -807,8 +895,13 @@ export function CampaignManager({
                             </span>
                             <span className="text-xs text-[var(--ink-muted)]">{group.phone}</span>
                             <span className="border border-[var(--ink-main)] bg-[var(--accent-butter)] px-2 py-0.5 text-xs font-bold">
-                              累計 {group.orders.length} 筆
+                              累計 {group.orders.length} 筆・共 {group.totalQty} 件
                             </span>
+                            {group.campaignNames.length > 1 && (
+                              <span className="border border-[var(--accent-camel)] bg-[var(--bg-band)] px-2 py-0.5 text-xs font-bold text-[var(--ink-main)]">
+                                跨 {group.campaignNames.length} 檔期自動合併
+                              </span>
+                            )}
                             {group.hasPendingConfirm && (
                               <span className="border border-[var(--accent-cny)] bg-[#FAF1F0] px-2 py-0.5 text-xs text-[var(--accent-cny)]">
                                 含未 LINE 確認單
@@ -951,7 +1044,10 @@ export function CampaignManager({
                         {BRAND.nameZh} {BRAND.nameEn}
                       </div>
                       <div className="text-[11px] font-bold">
-                        {activeCampaign.name}・合併出貨總單（共 {group.orders.length} 筆累單）
+                        {group.campaignNames.length > 0
+                          ? group.campaignNames.join(" ＋ ")
+                          : activeCampaign.name}
+                        ・合併出貨總單（共 {group.orders.length} 筆累單・總計 {group.totalQty} 件）
                       </div>
                     </div>
                     <div className="text-right text-[10px] text-neutral-600">
