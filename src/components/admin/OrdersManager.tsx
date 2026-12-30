@@ -150,6 +150,13 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
   const [editDraft, setEditDraft] = useState<OrderEditDraft | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [lineReplyModal, setLineReplyModal] = useState<{
+    order: OrderRow;
+    kind: "confirm" | "producing" | "shipped" | "merged";
+    kindLabel: string;
+    customLink: string;
+    text: string;
+  } | null>(null);
   const [catalogProducts, setCatalogProducts] = useState<
     Array<Pick<ProductRow, "id" | "title" | "price" | "status" | "stock">>
   >([]);
@@ -304,17 +311,60 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
     }
   }
 
-  async function copyLineReply(
+  const LINE_KIND_LABELS: Record<"confirm" | "producing" | "shipped" | "merged", string> = {
+    confirm: "對單／賣貨便",
+    producing: "製作中",
+    shipped: "已出貨附單號",
+    merged: "併單通知",
+  };
+
+  function openLineReplyModal(
     order: OrderRow,
     kind: "confirm" | "producing" | "shipped" | "merged"
   ) {
-    const text = buildLineTemplate(order, kind);
-    const ok = await copyTextWithFallback(text);
+    setLineReplyModal({
+      order,
+      kind,
+      kindLabel: LINE_KIND_LABELS[kind],
+      customLink: "",
+      text: buildLineTemplate(order, kind),
+    });
+  }
+
+  function applyCustomLinkToReply(rawLink: string) {
+    setLineReplyModal((prev) => {
+      if (!prev) return null;
+      const trimmed = rawLink.trim();
+      const baseText = buildLineTemplate(prev.order, prev.kind);
+      if (!trimmed) {
+        return { ...prev, customLink: rawLink, text: baseText };
+      }
+      // 若原模板已有預設賣貨便網址，直接替換成阿棠貼上的專屬連結；否則自動附在訊息中
+      if (baseText.includes(BRAND.myShipUrl)) {
+        return {
+          ...prev,
+          customLink: rawLink,
+          text: baseText.replace(BRAND.myShipUrl, trimmed),
+        };
+      }
+      const lines = baseText.split("\n");
+      const insertAt = Math.max(1, lines.length - 1);
+      lines.splice(insertAt, 0, `專屬下單連結：${trimmed}`);
+      return { ...prev, customLink: rawLink, text: lines.join("\n") };
+    });
+  }
+
+  async function confirmCopyEditedLineReply() {
+    if (!lineReplyModal) return;
+    const ok = await copyTextWithFallback(lineReplyModal.text);
     showToast(
       ok
-        ? "已複製 LINE 回覆模板，直接貼給客人即可"
-        : "目前瀏覽器限制自動複製，請改用 Safari／Chrome 開啟後台"
+        ? "已複製編輯後的 LINE 回覆，直接貼給客人即可"
+        : "目前瀏覽器限制自動複製，請直接全選框內文字複製"
     );
+    if (ok) {
+      setLineReplyModal(null);
+    }
   }
 
   function toggleSelect(id: string) {
@@ -1188,6 +1238,45 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
         })}
       </div>
 
+      {/* 外顯快速批次列印列：免展開直接「本頁全選」再批次印 A5 */}
+      {!loading && selectableFilteredIds.length > 0 && (
+        <div className="no-print flex flex-wrap items-center justify-between gap-2 border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs">
+          <label className="inline-flex min-h-[36px] items-center gap-2 cursor-pointer text-[var(--ink-main)]">
+            <input
+              type="checkbox"
+              checked={isAllFilteredSelected}
+              onChange={toggleSelectAllFiltered}
+              className="h-4 w-4 cursor-pointer"
+            />
+            <span className="font-bold">
+              {isAllFilteredSelected
+                ? `已全選本頁（${selectableFilteredIds.length} 筆）`
+                : `本頁全選（共 ${selectableFilteredIds.length} 筆有效訂單）`}
+            </span>
+          </label>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (selectedIds.length > 0) {
+                  handleBatchPrintA5();
+                } else {
+                  const targets = orders.filter((o) => selectableFilteredIds.includes(o.id));
+                  if (targets.length === 0) return;
+                  setSelectedIds(selectableFilteredIds);
+                  setPrintOrders(targets);
+                }
+              }}
+              className="min-h-[36px] border border-[var(--ink-main)] bg-[var(--ink-main)] px-3.5 py-1 text-[var(--bg-canvas)] hover:opacity-90 cursor-pointer"
+            >
+              {selectedIds.length > 0
+                ? `批次印 A5 貨單（${selectedIds.length} 筆）`
+                : `全選並印 A5 貨單（${selectableFilteredIds.length} 筆）`}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 訂單列表 */}
       <div className="no-print space-y-4">
         {loading ? (
@@ -1201,6 +1290,8 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
         ) : (
           filteredOrders.map((order) => {
             const items = order.order_items ?? [];
+            const itemKindCount = items.length;
+            const totalItemQty = items.reduce((sum, i) => sum + i.quantity, 0);
             const hasInStock = items.some((i) => i.product_status_snapshot === "in_stock");
             const hasPreorder = items.some((i) => i.product_status_snapshot === "preorder");
             const canSplit = hasInStock && hasPreorder && order.status !== "cancelled";
@@ -1318,6 +1409,9 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
                     <div className="font-editorial text-base text-[var(--ink-main)]">
                       總計 NT$ {order.total_amount.toLocaleString("zh-TW")}
                     </div>
+                    <div className="inline-block border border-[var(--ink-main)]/25 bg-[var(--accent-butter)]/55 px-2 py-0.5 text-xs font-bold text-[var(--ink-main)]">
+                      共 {itemKindCount} 款 ＝ 總計 {totalItemQty} 件（張）
+                    </div>
                     <div className="text-[11px] text-[var(--ink-muted)]">
                       小計 {order.subtotal.toLocaleString("zh-TW")} ＋ 運費 {order.shipping_fee}
                     </div>
@@ -1399,33 +1493,33 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
                   </div>
                 </div>
 
-                {/* 一鍵複製階段 LINE 回覆模板 ＋ 現貨預購拆單 */}
+                {/* 編輯並複製階段 LINE 回覆模板 ＋ 現貨預購拆單 */}
                 <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
-                  <span className="text-[var(--ink-muted)] mr-1">複製 LINE 回覆：</span>
+                  <span className="text-[var(--ink-muted)] mr-1">LINE 回覆（可編輯）：</span>
                   <button
                     type="button"
-                    onClick={() => void copyLineReply(order, "confirm")}
+                    onClick={() => openLineReplyModal(order, "confirm")}
                     className="border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[var(--ink-main)] hover:border-[var(--ink-main)] cursor-pointer"
                   >
                     對單／賣貨便
                   </button>
                   <button
                     type="button"
-                    onClick={() => void copyLineReply(order, "producing")}
+                    onClick={() => openLineReplyModal(order, "producing")}
                     className="border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[var(--ink-main)] hover:border-[var(--ink-main)] cursor-pointer"
                   >
                     製作中
                   </button>
                   <button
                     type="button"
-                    onClick={() => void copyLineReply(order, "shipped")}
+                    onClick={() => openLineReplyModal(order, "shipped")}
                     className="border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[var(--ink-main)] hover:border-[var(--ink-main)] cursor-pointer"
                   >
                     已出貨附單號
                   </button>
                   <button
                     type="button"
-                    onClick={() => void copyLineReply(order, "merged")}
+                    onClick={() => openLineReplyModal(order, "merged")}
                     className="border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[var(--ink-main)] hover:border-[var(--ink-main)] cursor-pointer"
                   >
                     併單通知
@@ -1447,6 +1541,90 @@ export function OrdersManager({ supabase, settings, showToast }: OrdersManagerPr
           })
         )}
       </div>
+
+      {/* 編輯並複製 LINE 回覆視窗（可貼入專屬賣貨便連結或微調文字） */}
+      {lineReplyModal && (
+        <div
+          className="no-print fixed inset-0 z-50 flex items-end justify-center bg-black/45 sm:items-center sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setLineReplyModal(null);
+          }}
+        >
+          <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto border border-[var(--line-soft)] bg-[var(--bg-canvas)] p-5 sm:p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between border-b border-[var(--line-soft)] pb-3">
+              <div>
+                <div className="text-[10px] tracking-[0.2em] text-[var(--accent-camel)] uppercase">
+                  LINE REPLY TEMPLATE
+                </div>
+                <h3 className="font-editorial text-base tracking-[0.08em] text-[var(--ink-main)]">
+                  編輯 LINE 回覆（{lineReplyModal.kindLabel}・{lineReplyModal.order.customer_name}）
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label="關閉視窗"
+                onClick={() => setLineReplyModal(null)}
+                className="p-1.5 text-[var(--ink-muted)] hover:text-[var(--ink-main)] cursor-pointer"
+              >
+                <IconClose className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5 text-xs">
+              <label className="block font-bold text-[var(--ink-main)]">
+                貼上專屬賣貨便／付款連結（選填，貼上自動帶入下方內文）
+              </label>
+              <div className="flex gap-1.5">
+                <input
+                  type="url"
+                  value={lineReplyModal.customLink}
+                  onChange={(e) => applyCustomLinkToReply(e.target.value)}
+                  placeholder="https://myship.7-11.com.tw/..."
+                  className="flex-1 min-w-0 border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3 py-2 text-xs outline-none focus:border-[var(--accent-camel)]"
+                />
+                <button
+                  type="button"
+                  onClick={() => applyCustomLinkToReply(BRAND.myShipUrl)}
+                  className="shrink-0 border border-[var(--line-soft)] bg-[var(--bg-surface)] px-2.5 py-2 text-[11px] text-[var(--ink-main)] hover:border-[var(--ink-main)] cursor-pointer"
+                >
+                  預設賣場
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 text-xs">
+              <label className="block font-bold text-[var(--ink-main)]">
+                回覆內容（可直接手動修改任何文字）
+              </label>
+              <textarea
+                rows={9}
+                value={lineReplyModal.text}
+                onChange={(e) =>
+                  setLineReplyModal({ ...lineReplyModal, text: e.target.value })
+                }
+                className="w-full border border-[var(--line-soft)] bg-[var(--bg-surface)] p-3 text-xs leading-[1.85] text-[var(--ink-main)] outline-none focus:border-[var(--accent-camel)]"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-[var(--line-soft)] pt-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-xs">
+              <button
+                type="button"
+                onClick={() => setLineReplyModal(null)}
+                className="min-h-[42px] border border-[var(--line-soft)] px-4 py-2 text-[var(--ink-muted)] cursor-pointer"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmCopyEditedLineReply()}
+                className="min-h-[42px] rounded-full border border-[var(--ink-main)] bg-[var(--ink-main)] px-6 py-2 font-bold tracking-[0.12em] text-[var(--bg-canvas)] hover:opacity-90 cursor-pointer"
+              >
+                一鍵複製（已編輯文字）
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 手動編輯訂單視窗 */}
       {editDraft && (

@@ -1,7 +1,7 @@
 export const BRAND = {
   nameZh: "兜笑了",
   nameEn: "All Smiling",
-  creator: "粒沙 Lisha",
+  creator: "粒沙 Lisa",
   tagline: "希望收到手作的人都開心的兜笑了。從原創插畫、手繪春聯到日常手作布藝，把快樂寄到你手上。",
   heroQuote: "人生有時候繞了一大圈，不是為了成為另一個人，而是重新遇見那個一直都在的自己。",
   verticalMark: "All Smiling — Taipei Handmade Studio",
