@@ -3,6 +3,8 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { BRAND } from "@/lib/constants";
 import { getSupabasePublicServerClient } from "@/lib/supabase/server";
+import { getSupabaseServiceClient } from "@/lib/supabase/admin";
+import { isPreviewModeActive } from "@/lib/preview";
 import {
   CAMPAIGN_STATUS_LABELS,
   getCategoryLabel,
@@ -23,15 +25,24 @@ type PageProps = {
   params: Promise<{ id: string }>;
 };
 
-async function fetchProductBySlug(slug: string): Promise<ProductRow | null> {
-  const supabase = getSupabasePublicServerClient();
+async function fetchProductBySlug(
+  slug: string,
+  allowDraft = false
+): Promise<ProductRow | null> {
+  const supabase = allowDraft
+    ? getSupabaseServiceClient() ?? getSupabasePublicServerClient()
+    : getSupabasePublicServerClient();
   if (!supabase) return null;
+
+  const statuses = allowDraft
+    ? ["draft", "in_stock", "preorder", "sold_out", "archive"]
+    : ["in_stock", "preorder", "sold_out", "archive"];
 
   const { data } = await supabase
     .from("products")
     .select("*")
     .eq("slug", slug)
-    .in("status", ["in_stock", "preorder", "sold_out", "archive"])
+    .in("status", statuses)
     .maybeSingle();
 
   return (data as ProductRow | null) ?? null;
@@ -79,8 +90,9 @@ async function fetchStoreSettings(): Promise<StoreSettingsRow | null> {
 
 async function ProductDetailContent({ params }: PageProps) {
   const { id } = await params;
+  const previewActive = await isPreviewModeActive();
   const [product, storeSettings] = await Promise.all([
-    fetchProductBySlug(id),
+    fetchProductBySlug(id, previewActive),
     fetchStoreSettings(),
   ]);
 
@@ -281,6 +293,7 @@ async function ProductDetailContent({ params }: PageProps) {
             product={product}
             storePaused={isStorePaused}
             campaign={productCampaign}
+            allowDraftPreview={previewActive}
           />
 
           <div className="pt-2 flex flex-wrap gap-3">

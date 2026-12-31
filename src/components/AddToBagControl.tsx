@@ -9,10 +9,12 @@ export function AddToBagControl({
   product,
   storePaused = false,
   campaign = null,
+  allowDraftPreview = false,
 }: {
   product: ProductRow;
   storePaused?: boolean;
   campaign?: CampaignRow | null;
+  allowDraftPreview?: boolean;
 }) {
   const { addItem } = useCart();
   const [qty, setQty] = useState(1);
@@ -22,6 +24,7 @@ export function AddToBagControl({
   const [noteError, setNoteError] = useState<string | null>(null);
 
   const isCampaignClosed = Boolean(campaign && campaign.status !== "open");
+  const isDraftPreviewBuyable = allowDraftPreview && product.status === "draft";
   const maxAllowed =
     product.max_qty_per_order && product.max_qty_per_order > 0
       ? Math.min(product.stock, product.max_qty_per_order)
@@ -29,7 +32,7 @@ export function AddToBagControl({
   const isBuyable =
     !storePaused &&
     !isCampaignClosed &&
-    (product.status === "in_stock" || product.status === "preorder") &&
+    (product.status === "in_stock" || product.status === "preorder" || isDraftPreviewBuyable) &&
     product.stock > 0;
 
   const customLabel = product.custom_note_label?.trim() || "客製化備註";
@@ -57,7 +60,13 @@ export function AddToBagControl({
 
   function handleAdd() {
     if (!isBuyable) return;
-    if (product.status !== "in_stock" && product.status !== "preorder") return;
+    const cartStatus =
+      product.status === "in_stock"
+        ? "in_stock"
+        : product.status === "preorder" || isDraftPreviewBuyable
+          ? "preorder"
+          : null;
+    if (!cartStatus) return;
     setNoteError(null);
 
     const safeQty = Math.min(qty, maxAllowed);
@@ -109,7 +118,7 @@ export function AddToBagControl({
         price: product.price,
         maxStock: product.stock,
         maxQtyPerOrder: product.max_qty_per_order ?? null,
-        status: product.status,
+        status: cartStatus,
         image: product.images[0] ?? null,
         campaignId: campaign?.id ?? product.campaign_id ?? null,
         campaignName: campaign?.name ?? null,
@@ -316,7 +325,13 @@ export function AddToBagControl({
           className="flex-1 min-w-[180px] inline-flex items-center justify-center gap-2 rounded-full border border-[var(--ink-main)] bg-[var(--accent-butter)] px-6 py-3 text-xs tracking-[0.16em] text-[var(--ink-main)] transition hover:bg-[var(--ink-main)] hover:text-[var(--bg-canvas)] cursor-pointer"
         >
           <IconBag className="h-4 w-4" />
-          <span>{campaign ? "加入檔期累單提籃" : "加入購物提籃"}</span>
+          <span>
+            {isDraftPreviewBuyable
+              ? "測試加入提籃（草稿）"
+              : campaign
+                ? "加入檔期累單提籃"
+                : "加入購物提籃"}
+          </span>
         </button>
       </div>
     </div>

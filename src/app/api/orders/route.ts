@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/admin";
 import { checkRateLimitDistributed, getClientIp } from "@/lib/rateLimit";
 import { notifyAdminNewOrder } from "@/lib/notifications";
+import { isPreviewModeActive } from "@/lib/preview";
 
 interface IncomingOrderItem {
   productId: string;
@@ -248,6 +249,7 @@ export async function POST(request: Request) {
   }
 
   // 4. 呼叫 PostgreSQL 單一原子交易 RPC（鎖列防超賣扣庫存＋寫入 orders ＋ order_items）
+  const allowDraftPreview = await isPreviewModeActive();
   const orderNo = generateSecureOrderNo();
   const { data: rpcData, error: rpcErr } = await supabase.rpc("create_order_atomic", {
     p_order_no: orderNo,
@@ -270,6 +272,7 @@ export async function POST(request: Request) {
     p_invoice_title: invoiceType === "three_part" ? invoiceTitle : null,
     p_customer_note: (body.customerNote ?? "").trim().slice(0, 200),
     p_items: sanitizedItems,
+    p_allow_draft: allowDraftPreview,
   });
 
   if (rpcErr || !rpcData) {

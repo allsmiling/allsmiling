@@ -369,6 +369,39 @@ export function CampaignManager({
     }
   }
 
+  async function handlePublishCampaignDrafts(targetStatus: "preorder" | "in_stock") {
+    if (!activeCampaign) return;
+    const label = targetStatus === "preorder" ? "預購中" : "現貨";
+    if (
+      !window.confirm(
+        `確定要將「${activeCampaign.name}」內所有「草稿」商品，一鍵公開上架為「${label}」嗎？\n按確定後所有前台客人將立刻看到並可下單！`
+      )
+    ) {
+      return;
+    }
+
+    setBusyKey(`publish-${targetStatus}`);
+    try {
+      const { data, error } = await supabase.rpc("publish_campaign_drafts", {
+        p_campaign_id: activeCampaign.id,
+        p_target_status: targetStatus,
+      });
+      if (error) {
+        showToast(`一鍵公開上架失敗（請確認已執行最新 SQL）：${error.message}`);
+        return;
+      }
+      const count = typeof data === "number" ? data : 0;
+      await onCampaignsChanged();
+      showToast(
+        count > 0
+          ? `開賣成功！已將「${activeCampaign.name}」共 ${count} 款草稿商品正式公開為「${label}」`
+          : `「${activeCampaign.name}」目前沒有待公開的草稿商品`
+      );
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
   async function handleArchiveCampaign() {
     if (!activeCampaign) return;
     if (
@@ -766,14 +799,32 @@ export function CampaignManager({
                     共 <strong>{buyerGroups.length}</strong> 位買家、累計{" "}
                     <strong>{orders.length}</strong> 筆加單
                   </span>
-                  <button
-                    type="button"
-                    disabled={busyKey === "archive"}
-                    onClick={() => void handleArchiveCampaign()}
-                    className="min-h-[36px] border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-3 py-1 text-xs text-[var(--ink-muted)] hover:border-[var(--ink-main)] hover:text-[var(--ink-main)] cursor-pointer"
-                  >
-                    主檔期結束：商品一鍵轉作品集
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busyKey === "publish-preorder"}
+                      onClick={() => void handlePublishCampaignDrafts("preorder")}
+                      className="min-h-[36px] border border-[var(--ink-main)] bg-[var(--accent-butter)] px-3 py-1 text-xs font-bold text-[var(--ink-main)] hover:bg-[var(--ink-main)] hover:text-[var(--bg-canvas)] disabled:opacity-40 cursor-pointer"
+                    >
+                      一鍵公開本檔期草稿（轉預購）
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyKey === "publish-in_stock"}
+                      onClick={() => void handlePublishCampaignDrafts("in_stock")}
+                      className="min-h-[36px] border border-[var(--ink-main)] bg-[var(--bg-canvas)] px-3 py-1 text-xs text-[var(--ink-main)] hover:bg-[var(--accent-butter)] disabled:opacity-40 cursor-pointer"
+                    >
+                      草稿轉現貨開賣
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyKey === "archive"}
+                      onClick={() => void handleArchiveCampaign()}
+                      className="min-h-[36px] border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-3 py-1 text-xs text-[var(--ink-muted)] hover:border-[var(--ink-main)] hover:text-[var(--ink-main)] cursor-pointer"
+                    >
+                      主檔期結束：商品一鍵轉作品集
+                    </button>
+                  </div>
                 </div>
               </div>
             )}

@@ -4,6 +4,7 @@ import { Noto_Sans_TC } from "next/font/google";
 import "./globals.css";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
+import { PreviewBanner } from "@/components/PreviewBanner";
 import { CartProvider } from "@/components/CartProvider";
 import { CartDrawer } from "@/components/CartDrawer";
 import { SheepCelebration } from "@/components/SheepCelebration";
@@ -44,6 +45,9 @@ export default function RootLayout({
     >
       <body className="min-h-full flex flex-col bg-[var(--bg-canvas)] text-[var(--ink-main)] selection:bg-[var(--accent-butter)] selection:text-[var(--ink-main)]">
         <CartProvider>
+          <Suspense fallback={null}>
+            <PreviewBanner />
+          </Suspense>
           <Suspense fallback={<div className="h-16 border-b border-[var(--line-soft)] bg-[var(--bg-canvas)]" />}>
             <SiteHeader />
           </Suspense>

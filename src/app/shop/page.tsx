@@ -12,6 +12,8 @@ import {
   type StoreSettingsRow,
 } from "@/types/shop";
 import { getSupabasePublicServerClient } from "@/lib/supabase/server";
+import { getSupabaseServiceClient } from "@/lib/supabase/admin";
+import { isPreviewModeActive } from "@/lib/preview";
 import { ShopQuickAddButton } from "@/components/ShopQuickAddButton";
 import { SmilingLoader } from "@/components/SmilingLoader";
 
@@ -29,17 +31,23 @@ async function ShopCatalog({
   const activeCategory = params.category ?? "all";
   const activeFilter = params.filter ?? "all";
 
-  const supabase = getSupabasePublicServerClient();
+  const previewActive = await isPreviewModeActive();
+  const supabase = previewActive
+    ? getSupabaseServiceClient() ?? getSupabasePublicServerClient()
+    : getSupabasePublicServerClient();
   let allProducts: ProductRow[] = [];
   let storeSettings: StoreSettingsRow | null = null;
   let activeCampaigns: CampaignRow[] = [];
   let loadError: string | null = null;
 
   if (supabase) {
+    const allowedStatuses = previewActive
+      ? ["draft", "in_stock", "preorder", "sold_out"]
+      : ["in_stock", "preorder", "sold_out"];
     let query = supabase
       .from("products")
       .select("*")
-      .in("status", ["in_stock", "preorder", "sold_out"])
+      .in("status", allowedStatuses)
       .order("sort_order", { ascending: true })
       .order("created_at", { ascending: false });
 
@@ -260,8 +268,18 @@ async function ShopCatalog({
                     )}
 
                     <div className="absolute left-2.5 top-2.5 flex flex-wrap gap-1">
-                      <span className="border border-[var(--line-soft)] bg-[var(--bg-canvas)]/92 px-2 py-0.5 text-[10px] tracking-[0.12em] text-[var(--ink-main)]">
-                        {isSoldOut ? "售罄" : STATUS_LABELS[item.status]}
+                      <span
+                        className={`border px-2 py-0.5 text-[10px] tracking-[0.12em] ${
+                          item.status === "draft"
+                            ? "border-[var(--ink-main)] bg-[var(--ink-main)] font-bold text-[var(--accent-butter)]"
+                            : "border-[var(--line-soft)] bg-[var(--bg-canvas)]/92 text-[var(--ink-main)]"
+                        }`}
+                      >
+                        {item.status === "draft"
+                          ? "內部測試・草稿"
+                          : isSoldOut
+                            ? "售罄"
+                            : STATUS_LABELS[item.status]}
                       </span>
                       {itemCampaign && (
                         <span className="border border-[var(--ink-main)] bg-[var(--accent-butter)] px-2 py-0.5 text-[10px] tracking-[0.06em] text-[var(--ink-main)]">
@@ -325,6 +343,7 @@ async function ShopCatalog({
                   product={item}
                   storePaused={Boolean(storeSettings?.is_paused)}
                   campaign={itemCampaign}
+                  allowDraftPreview={previewActive}
                 />
               </div>
             );
