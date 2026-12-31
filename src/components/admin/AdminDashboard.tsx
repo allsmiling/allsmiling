@@ -129,6 +129,15 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
   const [newPassword, setNewPassword] = useState("");
   const [pwSaving, setPwSaving] = useState(false);
 
+  // 商品庫存多選批次修改（售價、原價、庫存、狀態、檔期、封面轉 45° 菱形）
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
+  const [batchPriceDraft, setBatchPriceDraft] = useState("");
+  const [batchOrigPriceDraft, setBatchOrigPriceDraft] = useState("");
+  const [batchStockDraft, setBatchStockDraft] = useState("");
+  const [batchStatusDraft, setBatchStatusDraft] = useState<"" | ProductStatus>("");
+  const [batchCampaignDraft, setBatchCampaignDraft] = useState<string>("__keep__");
+  const [batchBusyText, setBatchBusyText] = useState<string | null>(null);
+
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2800);
@@ -646,6 +655,137 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
       ? products
       : products.filter((p) => p.status === filterStatus);
 
+  const visibleProductIds = visibleProducts.map((p) => p.id);
+  const isAllVisibleProductsSelected =
+    visibleProductIds.length > 0 &&
+    visibleProductIds.every((id) => selectedProductIds.includes(id));
+
+  function toggleSelectProduct(id: string) {
+    setSelectedProductIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  }
+
+  function toggleSelectAllVisibleProducts() {
+    if (isAllVisibleProductsSelected) {
+      setSelectedProductIds((prev) => prev.filter((id) => !visibleProductIds.includes(id)));
+    } else {
+      setSelectedProductIds((prev) => Array.from(new Set([...prev, ...visibleProductIds])));
+    }
+  }
+
+  async function handleBatchUpdateProducts() {
+    if (selectedProductIds.length === 0) {
+      showToast("請先勾選要批次修改的商品");
+      return;
+    }
+
+    const patch: Record<string, unknown> = {};
+    if (batchPriceDraft.trim() !== "") {
+      const p = Number.parseInt(batchPriceDraft.trim(), 10);
+      if (Number.isFinite(p) && p >= 0) patch.price = p;
+    }
+    if (batchOrigPriceDraft.trim() !== "") {
+      const op = Number.parseInt(batchOrigPriceDraft.trim(), 10);
+      if (Number.isFinite(op)) patch.original_price = op > 0 ? op : null;
+    }
+    if (batchStockDraft.trim() !== "") {
+      const st = Number.parseInt(batchStockDraft.trim(), 10);
+      if (Number.isFinite(st) && st >= 0) patch.stock = st;
+    }
+    if (batchStatusDraft !== "") {
+      patch.status = batchStatusDraft;
+    }
+    if (batchCampaignDraft !== "__keep__") {
+      patch.campaign_id = batchCampaignDraft || null;
+    }
+
+    if (Object.keys(patch).length === 0) {
+      showToast("請至少填寫一項要批次修改的欄位（售價、原價、庫存、狀態或檔期）");
+      return;
+    }
+
+    if (
+      !window.confirm(
+        `確定要將上述修改批次套用到已勾選的 ${selectedProductIds.length} 款商品嗎？`
+      )
+    ) {
+      return;
+    }
+
+    setBatchBusyText(`正在批次更新 ${selectedProductIds.length} 款商品...`);
+    try {
+      const { error } = await supabase
+        .from("products")
+        .update(patch)
+        .in("id", selectedProductIds);
+
+      if (error) {
+        showToast(`批次更新失敗：${error.message}`);
+        return;
+      }
+
+      setBatchPriceDraft("");
+      setBatchOrigPriceDraft("");
+      setBatchStockDraft("");
+      setBatchStatusDraft("");
+      setBatchCampaignDraft("__keep__");
+      showToast(`已完成！已批次更新 ${selectedProductIds.length} 款商品`);
+      await loadData();
+    } finally {
+      setBatchBusyText(null);
+    }
+  }
+
+  async function handleBatchRotateCovers(angle: -45 | 45) {
+    const targets = products.filter(
+      (p) => selectedProductIds.includes(p.id) && p.images && p.images.length > 0
+    );
+    if (targets.length === 0) {
+      showToast("已勾選的商品中沒有可旋轉的封面圖片");
+      return;
+    }
+
+    const dirLabel = angle < 0 ? "左轉 45°" : "右轉 45°";
+    if (
+      !window.confirm(
+        `確定要將已勾選的 ${targets.length} 款商品「第 1 張封面圖」全部${dirLabel}成白底正菱形嗎？\n（第 2、3 張實拍圖不會受影響）`
+      )
+    ) {
+      return;
+    }
+
+    let okCount = 0;
+    let failCount = 0;
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        const p = targets[i];
+        setBatchBusyText(`正在將第 ${i + 1} / ${targets.length} 款封面${dirLabel}：${p.title}`);
+        try {
+          const newCoverUrl = await rotateExistingImageToDiamond(supabase, p.images[0], angle);
+          const nextImages = [newCoverUrl, ...p.images.slice(1)];
+          const { error } = await supabase
+            .from("products")
+            .update({ images: nextImages })
+            .eq("id", p.id);
+          if (error) throw new Error(error.message);
+          okCount += 1;
+        } catch {
+          failCount += 1;
+        }
+      }
+
+      await loadData();
+      showToast(
+        failCount === 0
+          ? `完成！已將 ${okCount} 款封面全部${dirLabel}成白底正菱形`
+          : `已轉好 ${okCount} 款，有 ${failCount} 款失敗，可重新勾選重試`
+      );
+    } finally {
+      setBatchBusyText(null);
+    }
+  }
+
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] pb-24 print:bg-white print:pb-0">
       {/* 置頂手機單手操作 Header */}
@@ -1070,6 +1210,158 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
             )}
           </div>
 
+          {/* 多選快速全選列 */}
+          {!loading && visibleProducts.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border border-[var(--line-soft)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs">
+              <label className="inline-flex min-h-[34px] items-center gap-2 cursor-pointer text-[var(--ink-main)]">
+                <input
+                  type="checkbox"
+                  checked={isAllVisibleProductsSelected}
+                  onChange={toggleSelectAllVisibleProducts}
+                  className="h-4 w-4 cursor-pointer"
+                />
+                <span className="font-bold">
+                  {isAllVisibleProductsSelected
+                    ? `已全選目前列表（${visibleProducts.length} 款）`
+                    : `本頁全選（共 ${visibleProducts.length} 款）`}
+                </span>
+              </label>
+              {selectedProductIds.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-[var(--accent-camel)]">
+                    已勾選 {selectedProductIds.length} 款
+                  </span>
+                  <button
+                    type="button"
+                    disabled={Boolean(batchBusyText)}
+                    onClick={() => setSelectedProductIds([])}
+                    className="border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink-main)] cursor-pointer"
+                  >
+                    取消勾選
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 多選批次操作面板（批次改售價／原價／庫存／狀態／檔期＋批次轉 45° 菱形） */}
+          {selectedProductIds.length > 0 && (
+            <div className="border-2 border-[var(--ink-main)] bg-[var(--accent-butter)]/35 p-4 space-y-3.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line-soft)] pb-2.5">
+                <span className="font-bold text-sm text-[var(--ink-main)]">
+                  多選批次修改（已勾選 {selectedProductIds.length} 款）
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    disabled={Boolean(batchBusyText)}
+                    onClick={() => void handleBatchRotateCovers(-45)}
+                    className="min-h-[34px] border border-[var(--ink-main)] bg-[var(--bg-canvas)] px-3 py-1 font-bold text-[var(--ink-main)] hover:bg-[var(--ink-main)] hover:text-[var(--bg-canvas)] disabled:opacity-40 cursor-pointer"
+                  >
+                    封面全部左轉 45° 菱形
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(batchBusyText)}
+                    onClick={() => void handleBatchRotateCovers(45)}
+                    className="min-h-[34px] border border-[var(--ink-main)] bg-[var(--bg-canvas)] px-3 py-1 font-bold text-[var(--ink-main)] hover:bg-[var(--ink-main)] hover:text-[var(--bg-canvas)] disabled:opacity-40 cursor-pointer"
+                  >
+                    封面全部右轉 45° 菱形
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+                <label className="space-y-1">
+                  <span className="block text-[11px] text-[var(--ink-main)]">改售價（留空不改）</span>
+                  <input
+                    type="number"
+                    min={0}
+                    disabled={Boolean(batchBusyText)}
+                    value={batchPriceDraft}
+                    onChange={(e) => setBatchPriceDraft(e.target.value)}
+                    placeholder="例：100"
+                    className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-sm outline-none"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="block text-[11px] text-[var(--ink-main)]">改原價線（0=清除）</span>
+                  <input
+                    type="number"
+                    min={0}
+                    disabled={Boolean(batchBusyText)}
+                    value={batchOrigPriceDraft}
+                    onChange={(e) => setBatchOrigPriceDraft(e.target.value)}
+                    placeholder="留空不改"
+                    className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-sm outline-none"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="block text-[11px] text-[var(--ink-main)]">改庫存（留空不改）</span>
+                  <input
+                    type="number"
+                    min={0}
+                    disabled={Boolean(batchBusyText)}
+                    value={batchStockDraft}
+                    onChange={(e) => setBatchStockDraft(e.target.value)}
+                    placeholder="例：50"
+                    className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-sm outline-none"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="block text-[11px] text-[var(--ink-main)]">改狀態</span>
+                  <select
+                    disabled={Boolean(batchBusyText)}
+                    value={batchStatusDraft}
+                    onChange={(e) => setBatchStatusDraft(e.target.value as "" | ProductStatus)}
+                    className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2 py-1.5 text-xs outline-none"
+                  >
+                    <option value="">不變更</option>
+                    {(Object.keys(STATUS_LABELS) as ProductStatus[]).map((k) => (
+                      <option key={k} value={k}>
+                        {STATUS_LABELS[k]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="col-span-2 sm:col-span-1 space-y-1">
+                  <span className="block text-[11px] text-[var(--ink-main)]">改所屬檔期</span>
+                  <select
+                    disabled={Boolean(batchBusyText)}
+                    value={batchCampaignDraft}
+                    onChange={(e) => setBatchCampaignDraft(e.target.value)}
+                    className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2 py-1.5 text-xs outline-none"
+                  >
+                    <option value="__keep__">不變更</option>
+                    <option value="">不參與檔期</option>
+                    {campaigns.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              {batchBusyText && (
+                <div className="border border-[var(--ink-main)] bg-[var(--bg-canvas)] px-3 py-2 font-bold text-[var(--ink-main)]">
+                  {batchBusyText}
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={Boolean(batchBusyText)}
+                  onClick={() => void handleBatchUpdateProducts()}
+                  className="min-h-[38px] rounded-full bg-[var(--ink-main)] px-5 py-1.5 font-bold text-[var(--bg-canvas)] hover:opacity-90 disabled:opacity-40 cursor-pointer"
+                >
+                  一鍵套用數值到已選 {selectedProductIds.length} 款
+                </button>
+              </div>
+            </div>
+          )}
+
           {loading ? (
             <div className="border border-[var(--line-soft)] bg-[var(--bg-surface)]">
               <SmilingLoader label="正在整理商品清單" compact />
@@ -1080,12 +1372,25 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
             </div>
           ) : (
             <div className="space-y-3">
-              {visibleProducts.map((p) => (
+              {visibleProducts.map((p) => {
+                const isPicked = selectedProductIds.includes(p.id);
+                return (
                 <article
                   key={p.id}
-                  className="border border-[var(--line-soft)] bg-[var(--bg-surface)] p-4 space-y-3"
+                  className={`border bg-[var(--bg-surface)] p-4 space-y-3 ${
+                    isPicked ? "border-[var(--ink-main)] ring-1 ring-[var(--ink-main)]" : "border-[var(--line-soft)]"
+                  }`}
                 >
-                  <div className="flex gap-3.5">
+                  <div className="flex gap-3">
+                    <label className="inline-flex h-10 w-8 -ml-1.5 shrink-0 items-center justify-center self-center cursor-pointer">
+                      <input
+                        type="checkbox"
+                        aria-label={`選取商品 ${p.title}`}
+                        checked={isPicked}
+                        onChange={() => toggleSelectProduct(p.id)}
+                        className="h-5 w-5 cursor-pointer"
+                      />
+                    </label>
                     <div className="relative h-20 w-20 shrink-0 overflow-hidden border border-[var(--line-soft)] bg-[var(--bg-band)]/60">
                       {p.images[0] ? (
                         <Image
@@ -1202,7 +1507,8 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
                     </button>
                   </div>
                 </article>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
