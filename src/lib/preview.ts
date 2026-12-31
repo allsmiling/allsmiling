@@ -3,9 +3,18 @@ import { cookies } from "next/headers";
 
 export const PREVIEW_COOKIE_NAME = "all_smiling_preview";
 
-function getPreviewSecret(): string | null {
+function getPreviewTokenSecret(): string | null {
   const token = process.env.PREVIEW_ACCESS_TOKEN?.trim();
   return token && token.length >= 6 ? token : null;
+}
+
+// 簽章金鑰：優先用 PREVIEW_ACCESS_TOKEN，未設定時自動沿用 Vercel 既有的 SUPABASE_SERVICE_ROLE_KEY（純伺服器端）
+function getSigningSecret(): string | null {
+  return (
+    getPreviewTokenSecret() ??
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ??
+    null
+  );
 }
 
 export function computePreviewCookieValue(secret: string): string {
@@ -23,13 +32,13 @@ function safeEqual(a: string, b: string): boolean {
 }
 
 export function verifyPreviewToken(candidate: string): boolean {
-  const secret = getPreviewSecret();
+  const secret = getPreviewTokenSecret();
   if (!secret || !candidate) return false;
   return safeEqual(candidate.trim(), secret);
 }
 
 export function getExpectedPreviewCookieValue(): string | null {
-  const secret = getPreviewSecret();
+  const secret = getSigningSecret();
   if (!secret) return null;
   return computePreviewCookieValue(secret);
 }

@@ -587,6 +587,29 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
     showToast("密碼已更新，下次登入請使用新密碼");
   }
 
+  async function handleEnterPreviewMode() {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (!session?.access_token) {
+      showToast("登入逾時，請重新整理後再試");
+      return;
+    }
+
+    const res = await fetch("/api/preview", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${session.access_token}` },
+    });
+    const data = (await res.json()) as { ok?: boolean; error?: string };
+    if (!res.ok || !data.ok) {
+      showToast(data.error ?? "無法開啟內部預覽模式");
+      return;
+    }
+
+    showToast("已開啟「內部預覽測試模式」，正在開啟賣場...");
+    window.open("/shop", "_blank", "noopener,noreferrer");
+  }
+
   const visibleProducts =
     filterStatus === "all"
       ? products
@@ -606,6 +629,13 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => void handleEnterPreviewMode()}
+              className="inline-flex min-h-[38px] items-center border border-[var(--ink-main)] bg-[var(--accent-butter)] px-2.5 sm:px-3 font-bold text-[var(--ink-main)] hover:bg-[var(--ink-main)] hover:text-[var(--bg-canvas)] transition cursor-pointer"
+            >
+              預覽草稿
+            </button>
             <Link
               href="/shop"
               target="_blank"
