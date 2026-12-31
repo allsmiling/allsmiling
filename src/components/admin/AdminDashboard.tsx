@@ -129,13 +129,16 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
   const [newPassword, setNewPassword] = useState("");
   const [pwSaving, setPwSaving] = useState(false);
 
-  // 商品庫存多選批次修改（售價、原價、庫存、狀態、檔期、封面轉 45° 菱形）
+  // 商品庫存多選批次修改（售價、原價、庫存、狀態、檔期、商品說明、預計出貨、保養、封面轉 45° 菱形）
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   const [batchPriceDraft, setBatchPriceDraft] = useState("");
   const [batchOrigPriceDraft, setBatchOrigPriceDraft] = useState("");
   const [batchStockDraft, setBatchStockDraft] = useState("");
   const [batchStatusDraft, setBatchStatusDraft] = useState<"" | ProductStatus>("");
   const [batchCampaignDraft, setBatchCampaignDraft] = useState<string>("__keep__");
+  const [batchDescDraft, setBatchDescDraft] = useState("");
+  const [batchShipWindowDraft, setBatchShipWindowDraft] = useState("");
+  const [batchCareNoteDraft, setBatchCareNoteDraft] = useState("");
   const [batchBusyText, setBatchBusyText] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -681,35 +684,95 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
     }
 
     const patch: Record<string, unknown> = {};
+    const changedLabels: string[] = [];
+    const untouchedLabels: string[] = [];
+
     if (batchPriceDraft.trim() !== "") {
       const p = Number.parseInt(batchPriceDraft.trim(), 10);
-      if (Number.isFinite(p) && p >= 0) patch.price = p;
+      if (Number.isFinite(p) && p >= 0) {
+        patch.price = p;
+        changedLabels.push(`售價 → NT$ ${p}`);
+      }
+    } else {
+      untouchedLabels.push("售價");
     }
+
     if (batchOrigPriceDraft.trim() !== "") {
       const op = Number.parseInt(batchOrigPriceDraft.trim(), 10);
-      if (Number.isFinite(op)) patch.original_price = op > 0 ? op : null;
+      if (Number.isFinite(op)) {
+        patch.original_price = op > 0 ? op : null;
+        changedLabels.push(op > 0 ? `原價刪除線 → NT$ ${op}` : "原價刪除線 → 清除");
+      }
+    } else {
+      untouchedLabels.push("原價線");
     }
+
     if (batchStockDraft.trim() !== "") {
       const st = Number.parseInt(batchStockDraft.trim(), 10);
-      if (Number.isFinite(st) && st >= 0) patch.stock = st;
+      if (Number.isFinite(st) && st >= 0) {
+        patch.stock = st;
+        changedLabels.push(`庫存數量 → 全部改為 ${st}`);
+      }
+    } else {
+      untouchedLabels.push("庫存數量（各自保留原本張數）");
     }
+
     if (batchStatusDraft !== "") {
       patch.status = batchStatusDraft;
+      changedLabels.push(`上架狀態 → ${STATUS_LABELS[batchStatusDraft]}`);
+    } else {
+      untouchedLabels.push("狀態");
     }
+
     if (batchCampaignDraft !== "__keep__") {
       patch.campaign_id = batchCampaignDraft || null;
+      const campName =
+        campaigns.find((c) => c.id === batchCampaignDraft)?.name ?? "不參與檔期";
+      changedLabels.push(`所屬檔期 → ${campName}`);
+    } else {
+      untouchedLabels.push("所屬檔期");
+    }
+
+    if (batchDescDraft.trim() !== "") {
+      patch.description = batchDescDraft.trim();
+      const preview = batchDescDraft.trim().slice(0, 28);
+      changedLabels.push(
+        `商品說明 → 「${preview}${batchDescDraft.trim().length > 28 ? "..." : ""}」`
+      );
+    } else {
+      untouchedLabels.push("商品說明");
+    }
+
+    if (batchShipWindowDraft.trim() !== "") {
+      patch.estimated_ship_window = batchShipWindowDraft.trim();
+      changedLabels.push(`預計出貨期 → 「${batchShipWindowDraft.trim()}」`);
+    } else {
+      untouchedLabels.push("預計出貨期");
+    }
+
+    if (batchCareNoteDraft.trim() !== "") {
+      patch.care_note = batchCareNoteDraft.trim();
+      changedLabels.push(`保養／張貼提醒 → 「${batchCareNoteDraft.trim()}」`);
+    } else {
+      untouchedLabels.push("保養提醒");
     }
 
     if (Object.keys(patch).length === 0) {
-      showToast("請至少填寫一項要批次修改的欄位（售價、原價、庫存、狀態或檔期）");
+      showToast("請至少填寫一項要批次修改的欄位（其他留空不會被更動）");
       return;
     }
 
-    if (
-      !window.confirm(
-        `確定要將上述修改批次套用到已勾選的 ${selectedProductIds.length} 款商品嗎？`
-      )
-    ) {
+    const confirmText = [
+      `確定要批次更新已勾選的 ${selectedProductIds.length} 款商品嗎？`,
+      "",
+      "【即將修改】",
+      ...changedLabels.map((l) => `・${l}`),
+      "",
+      "【保持原樣、完全不動】",
+      `・${untouchedLabels.join("、")}`,
+    ].join("\n");
+
+    if (!window.confirm(confirmText)) {
       return;
     }
 
@@ -730,7 +793,10 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
       setBatchStockDraft("");
       setBatchStatusDraft("");
       setBatchCampaignDraft("__keep__");
-      showToast(`已完成！已批次更新 ${selectedProductIds.length} 款商品`);
+      setBatchDescDraft("");
+      setBatchShipWindowDraft("");
+      setBatchCareNoteDraft("");
+      showToast(`已完成！已批次更新 ${selectedProductIds.length} 款商品（未填欄位均維持原樣）`);
       await loadData();
     } finally {
       setBatchBusyText(null);
@@ -1343,6 +1409,51 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
                 </label>
               </div>
 
+              <div className="space-y-2.5 border-t border-[var(--line-soft)] pt-2.5">
+                <label className="block space-y-1">
+                  <span className="block text-[11px] font-bold text-[var(--ink-main)]">
+                    批次改商品說明／介紹（留空不改；只填這格時，每款原本的 100／200 庫存與售價完全不會動）
+                  </span>
+                  <textarea
+                    rows={3}
+                    disabled={Boolean(batchBusyText)}
+                    value={batchDescDraft}
+                    onChange={(e) => setBatchDescDraft(e.target.value)}
+                    placeholder="留空不改。若要一次更新這批斗方的尺寸、材質、介紹，直接貼在這裡..."
+                    className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs leading-relaxed outline-none"
+                  />
+                </label>
+
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <label className="space-y-1">
+                    <span className="block text-[11px] text-[var(--ink-main)]">
+                      批次改預計出貨期（留空不改）
+                    </span>
+                    <input
+                      type="text"
+                      disabled={Boolean(batchBusyText)}
+                      value={batchShipWindowDraft}
+                      onChange={(e) => setBatchShipWindowDraft(e.target.value)}
+                      placeholder="例：結單後 7–10 工作天寄出"
+                      className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs outline-none"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="block text-[11px] text-[var(--ink-main)]">
+                      批次改保養／張貼提醒（留空不改）
+                    </span>
+                    <input
+                      type="text"
+                      disabled={Boolean(batchBusyText)}
+                      value={batchCareNoteDraft}
+                      onChange={(e) => setBatchCareNoteDraft(e.target.value)}
+                      placeholder="例：建議使用無痕膠帶張貼"
+                      className="w-full border border-[var(--line-soft)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs outline-none"
+                    />
+                  </label>
+                </div>
+              </div>
+
               {batchBusyText && (
                 <div className="border border-[var(--ink-main)] bg-[var(--bg-canvas)] px-3 py-2 font-bold text-[var(--ink-main)]">
                   {batchBusyText}
@@ -1356,7 +1467,7 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
                   onClick={() => void handleBatchUpdateProducts()}
                   className="min-h-[38px] rounded-full bg-[var(--ink-main)] px-5 py-1.5 font-bold text-[var(--bg-canvas)] hover:opacity-90 disabled:opacity-40 cursor-pointer"
                 >
-                  一鍵套用數值到已選 {selectedProductIds.length} 款
+                  一鍵套用到已選 {selectedProductIds.length} 款（僅改已填欄位）
                 </button>
               </div>
             </div>
