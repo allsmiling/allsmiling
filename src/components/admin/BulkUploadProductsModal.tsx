@@ -8,7 +8,7 @@ import {
   type CampaignRow,
   type ProductStatus,
 } from "@/types/shop";
-import { uploadProductImage } from "@/lib/imageUpload";
+import { uploadProductImage, type DiamondRotateAngle } from "@/lib/imageUpload";
 import { IconClose } from "@/components/Icons";
 
 interface BulkUploadProductsModalProps {
@@ -27,6 +27,7 @@ interface BulkItemRow {
   title: string;
   price: string;
   stock: string;
+  diamondRotate: DiamondRotateAngle;
   uploadState: "pending" | "uploading" | "done" | "error";
   errorMsg?: string;
 }
@@ -71,6 +72,7 @@ export function BulkUploadProductsModal({
   const [defaultOriginalPrice, setDefaultOriginalPrice] = useState("");
   const [defaultStock, setDefaultStock] = useState("50");
   const [defaultMaxQty, setDefaultMaxQty] = useState("");
+  const [defaultDiamondRotate, setDefaultDiamondRotate] = useState<DiamondRotateAngle>(0);
   const [tagsText, setTagsText] = useState("2027春聯");
   const [shipWindow, setShipWindow] = useState("");
   const [description, setDescription] = useState("");
@@ -100,6 +102,7 @@ export function BulkUploadProductsModal({
       title: fileNameToTitle(file.name) || `春聯款式 ${rows.length + idx + 1}`,
       price: defaultPrice,
       stock: defaultStock,
+      diamondRotate: defaultDiamondRotate,
       uploadState: "pending",
     }));
 
@@ -112,10 +115,22 @@ export function BulkUploadProductsModal({
       prev.map((r) =>
         r.uploadState === "done"
           ? r
-          : { ...r, price: defaultPrice, stock: defaultStock }
+          : {
+              ...r,
+              price: defaultPrice,
+              stock: defaultStock,
+              diamondRotate: defaultDiamondRotate,
+            }
       )
     );
-    showToast("已將共用售價與庫存套用到所有待上架款式");
+    showToast("已將共用售價、庫存與斗方菱形設定套用到全部待上架款式");
+  }
+
+  function applyDiamondToAllPending(angle: DiamondRotateAngle) {
+    setDefaultDiamondRotate(angle);
+    setRows((prev) =>
+      prev.map((r) => (r.uploadState === "done" ? r : { ...r, diamondRotate: angle }))
+    );
   }
 
   function removeRow(localId: string) {
@@ -176,7 +191,9 @@ export function BulkUploadProductsModal({
       updateRow(row.localId, { uploadState: "uploading", errorMsg: undefined });
 
       try {
-        const imageUrl = await uploadProductImage(supabase, row.file);
+        const imageUrl = await uploadProductImage(supabase, row.file, {
+          diamondRotate: row.diamondRotate,
+        });
         const priceNum = Math.max(0, Number.parseInt(row.price, 10) || 0);
         const stockNum = Math.max(0, Number.parseInt(row.stock, 10) || 0);
         const cleanTitle = row.title.trim();
@@ -428,18 +445,43 @@ export function BulkUploadProductsModal({
             </div>
           </div>
 
-          {rows.length > 0 && (
-            <div className="flex justify-end pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line-soft)] pt-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-bold text-[var(--ink-main)]">斗方菱形呈現（白底縮放 45°）：</span>
+              {(
+                [
+                  { angle: 0 as const, label: "原圖不轉" },
+                  { angle: -45 as const, label: "全部左轉 45° 成菱形" },
+                  { angle: 45 as const, label: "全部右轉 45° 成菱形" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.angle}
+                  type="button"
+                  disabled={running}
+                  onClick={() => applyDiamondToAllPending(opt.angle)}
+                  className={`border px-2.5 py-1 text-xs cursor-pointer ${
+                    defaultDiamondRotate === opt.angle
+                      ? "border-[var(--ink-main)] bg-[var(--accent-butter)] font-bold text-[var(--ink-main)]"
+                      : "border-[var(--line-soft)] bg-[var(--bg-canvas)] text-[var(--ink-muted)] hover:border-[var(--ink-main)]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {rows.length > 0 && (
               <button
                 type="button"
                 disabled={running}
                 onClick={applyDefaultsToPending}
                 className="border border-[var(--ink-main)] bg-[var(--bg-canvas)] px-3 py-1 text-xs text-[var(--ink-main)] hover:bg-[var(--accent-butter)] disabled:opacity-40 cursor-pointer"
               >
-                將上方預設售價／庫存套用到下方全部清單
+                同步售價／庫存到下方全部
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </section>
 
         {/* 步驟 2：一次全選多張照片 */}
@@ -475,12 +517,44 @@ export function BulkUploadProductsModal({
                   <span className="w-6 shrink-0 text-center text-[11px] font-bold text-[var(--ink-muted)]">
                     {idx + 1}
                   </span>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={row.previewUrl}
-                    alt={row.title}
-                    className="h-12 w-12 shrink-0 border border-[var(--line-soft)] object-cover"
-                  />
+                  <div className="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden border border-[var(--line-soft)] bg-white">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={row.previewUrl}
+                      alt={row.title}
+                      className={`h-full w-full object-cover transition-transform ${
+                        row.diamondRotate === -45
+                          ? "scale-[0.62] -rotate-45"
+                          : row.diamondRotate === 45
+                            ? "scale-[0.62] rotate-45"
+                            : ""
+                      }`}
+                    />
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-0.5 text-[10px]">
+                    {(
+                      [
+                        { angle: 0 as const, label: "原" },
+                        { angle: -45 as const, label: "左45°" },
+                        { angle: 45 as const, label: "右45°" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.angle}
+                        type="button"
+                        disabled={running || row.uploadState === "done"}
+                        onClick={() => updateRow(row.localId, { diamondRotate: opt.angle })}
+                        className={`border px-1.5 py-1 cursor-pointer disabled:opacity-40 ${
+                          row.diamondRotate === opt.angle
+                            ? "border-[var(--ink-main)] bg-[var(--ink-main)] text-[var(--bg-canvas)]"
+                            : "border-[var(--line-soft)] bg-[var(--bg-canvas)] text-[var(--ink-muted)]"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
 
                   <input
                     type="text"

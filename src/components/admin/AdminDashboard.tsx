@@ -17,7 +17,7 @@ import {
   type ShippingMethod,
   type StoreSettingsRow,
 } from "@/types/shop";
-import { uploadProductImage } from "@/lib/imageUpload";
+import { rotateExistingImageToDiamond, uploadProductImage } from "@/lib/imageUpload";
 import { IconClose } from "@/components/Icons";
 import { OrdersManager } from "@/components/admin/OrdersManager";
 import { CampaignManager } from "@/components/admin/CampaignManager";
@@ -393,6 +393,37 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
       ...prev,
       images: prev.images.filter((_, i) => i !== index),
     }));
+  }
+
+  function makeCoverImage(index: number) {
+    if (index <= 0) return;
+    setForm((prev) => {
+      const next = [...prev.images];
+      const [picked] = next.splice(index, 1);
+      if (!picked) return prev;
+      return { ...prev, images: [picked, ...next] };
+    });
+    showToast("已將此張圖片設為第 1 張封面（記得按下方「儲存商品」）");
+  }
+
+  async function handleRotateImageDiamond(index: number, angle: -45 | 45) {
+    const targetUrl = form.images[index];
+    if (!targetUrl) return;
+    setUploading(true);
+    try {
+      const newUrl = await rotateExistingImageToDiamond(supabase, targetUrl, angle);
+      setForm((prev) => ({
+        ...prev,
+        images: prev.images.map((u, i) => (i === index ? newUrl : u)),
+      }));
+      showToast(
+        `已將第 ${index + 1} 張轉為白底${angle < 0 ? "左轉" : "右轉"} 45° 正菱形（請按「儲存商品」生效）`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "旋轉菱形失敗，請再試一次");
+    } finally {
+      setUploading(false);
+    }
   }
 
   async function handleSaveProduct(e: FormEvent<HTMLFormElement>) {
@@ -1281,20 +1312,55 @@ export function AdminDashboard({ supabase, adminEmail, onSignOut }: AdminDashboa
                 </p>
               )}
               {form.images.length > 0 && (
-                <div className="grid grid-cols-4 gap-2 pt-1">
+                <div className="grid grid-cols-2 gap-2.5 pt-1 sm:grid-cols-3">
                   {form.images.map((url, idx) => (
                     <div
-                      key={url}
-                      className="relative aspect-square overflow-hidden border border-[var(--line-soft)]"
+                      key={`${url}-${idx}`}
+                      className="border border-[var(--line-soft)] bg-white p-1.5 space-y-1.5"
                     >
-                      <Image src={url} alt={`預覽 ${idx + 1}`} fill sizes="100px" className="object-cover" />
-                      <button
-                        type="button"
-                        onClick={() => removeImageAt(idx)}
-                        className="absolute right-1 top-1 bg-[var(--ink-main)]/80 px-1.5 py-0.5 text-[10px] text-white cursor-pointer"
-                      >
-                        刪
-                      </button>
+                      <div className="relative aspect-square overflow-hidden bg-white">
+                        <Image src={url} alt={`預覽 ${idx + 1}`} fill sizes="140px" className="object-cover" />
+                        {idx === 0 && (
+                          <span className="absolute left-1 top-1 bg-[var(--ink-main)]/85 px-1.5 py-0.5 text-[10px] text-white">
+                            封面
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => removeImageAt(idx)}
+                          className="absolute right-1 top-1 bg-[var(--ink-main)]/80 px-1.5 py-0.5 text-[10px] text-white cursor-pointer"
+                        >
+                          刪
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1 text-[10px]">
+                        <button
+                          type="button"
+                          disabled={uploading}
+                          onClick={() => void handleRotateImageDiamond(idx, -45)}
+                          className="flex-1 border border-[var(--line-soft)] bg-[var(--bg-canvas)] py-1 text-[var(--ink-main)] hover:border-[var(--ink-main)] disabled:opacity-40 cursor-pointer"
+                        >
+                          左轉45°菱形
+                        </button>
+                        <button
+                          type="button"
+                          disabled={uploading}
+                          onClick={() => void handleRotateImageDiamond(idx, 45)}
+                          className="flex-1 border border-[var(--line-soft)] bg-[var(--bg-canvas)] py-1 text-[var(--ink-main)] hover:border-[var(--ink-main)] disabled:opacity-40 cursor-pointer"
+                        >
+                          右轉45°菱形
+                        </button>
+                        {idx > 0 && (
+                          <button
+                            type="button"
+                            disabled={uploading}
+                            onClick={() => makeCoverImage(idx)}
+                            className="w-full border border-[var(--ink-main)] bg-[var(--accent-butter)]/70 py-1 font-bold text-[var(--ink-main)] cursor-pointer"
+                          >
+                            設為封面
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>

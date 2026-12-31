@@ -292,6 +292,11 @@ async function ShopCatalog({
                         </span>
                       )}
                     </div>
+                    {item.images.length > 1 && (
+                      <span className="absolute right-2.5 top-2.5 border border-[var(--line-soft)] bg-[var(--bg-canvas)]/92 px-2 py-0.5 text-[10px] font-bold tracking-[0.06em] text-[var(--ink-main)]">
+                        {item.images.length} 張
+                      </span>
+                    )}
                   </div>
 
                   <div className="space-y-1 px-0.5">
